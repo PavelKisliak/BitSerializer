@@ -16,6 +16,15 @@ cc_library(
     visibility = ["//visibility:public"],
 )
 
+# Shortform entry point for Bzlmod: "@bitserializer" resolves to
+# "@bitserializer//:bitserializer". The core library is the format-independent base;
+# consumers add the archive target they use.
+alias(
+    name = "bitserializer",
+    actual = ":core",
+    visibility = ["//visibility:public"],
+)
+
 # Header-only test utilities (fixtures, common test methods, GTest asserts).
 # Mirrors src/testing_tools/CMakeLists.txt and is shared by the Bazel test targets.
 # Dev-only: excluded from wildcard builds so consumers do not need googletest.

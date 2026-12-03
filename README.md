@@ -1,6 +1,6 @@
 # BitSerializer
 
-![GitHub Release](https://img.shields.io/github/v/release/PavelKisliak/BitSerializer?color=blue) [![Vcpkg Version](https://img.shields.io/vcpkg/v/bitserializer?color=blue)](https://vcpkg.link/ports/bitserializer) [![Conan Center](https://img.shields.io/conan/v/bitserializer?color=blue)](https://conan.io/center/recipes/bitserializer) [![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](license.txt) [![Build Status](https://dev.azure.com/real0793/BitSerializer/_apis/build/status%2FGitHub-BitSerializer?branchName=master)](https://dev.azure.com/real0793/BitSerializer/_build/latest?definitionId=5&branchName=master) [![Coverage](https://img.shields.io/azure-devops/coverage/real0793/BitSerializer/5?branch=master)](https://dev.azure.com/real0793/BitSerializer/_build/latest?definitionId=5&branchName=master)
+![GitHub Release](https://img.shields.io/github/v/release/PavelKisliak/BitSerializer?color=blue) [![Vcpkg Version](https://img.shields.io/vcpkg/v/bitserializer?color=blue)](https://vcpkg.link/ports/bitserializer) [![Conan Center](https://img.shields.io/conan/v/bitserializer?color=blue)](https://conan.io/center/recipes/bitserializer) [![BCR Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fbcr.bazel.build%2Fmodules%2Fbitserializer%2Fmetadata.json&query=%24.versions%5B-1%3A%5D&label=BCR%20Version&color=blue)](https://registry.bazel.build/modules/bitserializer) [![MIT license](https://img.shields.io/badge/License-MIT-blue.svg)](license.txt) [![Build Status](https://dev.azure.com/real0793/BitSerializer/_apis/build/status%2FGitHub-BitSerializer?branchName=master)](https://dev.azure.com/real0793/BitSerializer/_build/latest?definitionId=5&branchName=master) [![Coverage](https://img.shields.io/azure-devops/coverage/real0793/BitSerializer/5?branch=master)](https://dev.azure.com/real0793/BitSerializer/_build/latest?definitionId=5&branchName=master)
 
 ## Main features:
 - One common interface allows easy switching between formats JSON, XML, YAML, CSV and MsgPack.
@@ -277,9 +277,7 @@ bazel_dep(name = "pugixml", version = "1.15.bcr.1")
 bazel_dep(name = "rapidyaml", version = "0.15.2")
 ```
 
-Replace `x.xx.x` with the version published in the [Bazel Central Registry](https://registry.bazel.build/modules/bitserializer).
-
-> **Note:** BitSerializer is new to the Bazel Central Registry, and the module is not published yet. Until it is available, use the `git_override` example below with a release tag or commit hash.
+Replace `x.xx.x` with the latest available version: [![BCR Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fbcr.bazel.build%2Fmodules%2Fbitserializer%2Fmetadata.json&query=%24.versions%5B-1%3A%5D&label=BCR%20Version&color=blue)](https://registry.bazel.build/modules/bitserializer)
 
 ```starlark
 # BUILD.bazel
@@ -303,7 +301,7 @@ cc_binary(
 
 Every dependency is namespaced by the module repository (`@bitserializer`), so target names such as `json_archive` or `csv_archive` do not collide with other libraries. The `pugixml_archive` and `rapidyaml_archive` targets only expose the BitSerializer headers; linking the third-party target is the consumer's responsibility.
 
-Available targets: `@bitserializer//:core`, `@bitserializer//:json_archive`, `@bitserializer//:csv_archive`, `@bitserializer//:msgpack_archive`, `@bitserializer//:pugixml_archive` and `@bitserializer//:rapidyaml_archive`.
+Available targets: `@bitserializer//:core`, `@bitserializer//:json_archive`, `@bitserializer//:csv_archive`, `@bitserializer//:msgpack_archive`, `@bitserializer//:pugixml_archive` and `@bitserializer//:rapidyaml_archive`. The shortform `@bitserializer` is an alias for `@bitserializer//:core`.
 
 If the required version is not available in your Bazel registry yet (or you want to track an unreleased commit), point the dependency at the repository with `git_override`:
 

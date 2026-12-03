@@ -19,6 +19,8 @@ Components:
 - `[CI]` — CI/CD pipeline
 - `[Docs]` — Documentation
 
+The list covers the main areas. For a change outside them, use a short obvious tag of your own, for example `[Bazel]` or `[Packaging]`, and keep the same tag for the commits that touch the same area.
+
 Examples:
 ```
 [Json] Add support for reading surrogate pairs

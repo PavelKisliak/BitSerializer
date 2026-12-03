@@ -16,13 +16,16 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 )
 
 # Copy shared libraries (used by acceptance tests)
-add_custom_command(
-    TARGET ${PROJECT_NAME} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:BitSerializer::msgpack-archive>
-        $<TARGET_FILE_DIR:${PROJECT_NAME}>
-    COMMENT "Copying BitSerializer::msgpack-archive runtime dependency to build directory"
-)
+get_target_property(_archive_target_type BitSerializer::msgpack-archive TYPE)
+if(_archive_target_type MATCHES "^(STATIC|SHARED|MODULE|UNKNOWN)_LIBRARY$")
+    add_custom_command(
+        TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:BitSerializer::msgpack-archive>
+            $<TARGET_FILE_DIR:${PROJECT_NAME}>
+        COMMENT "Copying BitSerializer::msgpack-archive runtime dependency to build directory"
+    )
+endif()
 
 # Tests configuration
 gtest_discover_tests(${PROJECT_NAME} TEST_LIST MsgPackArchiveTests

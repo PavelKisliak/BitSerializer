@@ -13,4 +13,5 @@ Development guide for contributors and AI agents. Developer build instructions i
 | Write or run tests | [Testing](testing.md) |
 | Follow the coding style | [Code style](code-style.md) |
 | Run or interpret benchmarks | [Benchmarks](benchmarks.md) |
+| Publish packages to vcpkg, Conan or BCR | [Packaging](packaging/README.md) |
 | Commit, open a PR, understand CI | [Workflow](workflow.md) |

@@ -268,3 +268,6 @@ __pycache__/
 # Not shipped: the lockfile is host-generated and is not used when the library
 # is consumed as a module via the Bazel Central Registry.
 MODULE.bazel.lock
+
+# Packaging skill: machine-specific paths and local credentials
+.opencode/skills/bitserializer-packaging/references/local.md

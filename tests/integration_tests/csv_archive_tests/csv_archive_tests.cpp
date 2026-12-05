@@ -482,6 +482,48 @@ TEST_F(CsvArchiveTests, SerializeStdOptionalAsObjectMember)
 }
 
 //-----------------------------------------------------------------------------
+// Tests of nullable fields with `OmitIfNull`
+//-----------------------------------------------------------------------------
+TEST_F(CsvArchiveTests, SerializeOmitIfNullShouldWriteEmptyCells)
+{
+	// Empty values are written as empty cells to keep the columns aligned
+	TestClassWithNullableValues source[1];
+	EXPECT_EQ("id,optionalInt,sharedInt,uniqueInt\r\n0,,,\r\n", BitSerializer::SaveObject<CsvArchive>(source));
+
+	// Non-empty values are written as usual
+	source[0].optionalInt = 7;
+	source[0].sharedInt = std::make_shared<int>(8);
+	source[0].uniqueInt = std::make_unique<int>(9);
+	EXPECT_EQ("id,optionalInt,sharedInt,uniqueInt\r\n0,7,8,9\r\n", BitSerializer::SaveObject<CsvArchive>(source));
+}
+
+TEST_F(CsvArchiveTests, SerializeNullableFieldsRoundTrip)
+{
+	TestOmitIfNullRoundTrip<CsvArchive>();
+}
+
+TEST_F(CsvArchiveTests, ValidateNullableFields)
+{
+	TestOmitIfNullWithNumberValidator<CsvArchive>();
+}
+
+TEST_F(CsvArchiveTests, OmitIfNullStringCellIsLoadedAsEmptyString)
+{
+	// Arrange
+	TestClassWithNullableString source[1];
+	const auto output = BitSerializer::SaveObject<CsvArchive>(source);
+	EXPECT_EQ("text\r\n\r\n", output);
+
+	// Act
+	TestClassWithNullableString target[1];
+	BitSerializer::LoadObject<CsvArchive>(target, output);
+
+	// Assert: CSV cannot distinguish an empty cell from an empty string
+	ASSERT_TRUE(target[0].text.has_value());
+	EXPECT_EQ("", target[0].text.value()); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
+}
+
+//-----------------------------------------------------------------------------
 // Smoke tests of STD types serialization (more detailed tests in "unit_tests/std_types_tests")
 //-----------------------------------------------------------------------------
 TEST_F(CsvArchiveTests, SerializeStdTypes)

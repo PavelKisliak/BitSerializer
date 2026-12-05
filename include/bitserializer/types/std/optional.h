@@ -4,6 +4,8 @@
 *******************************************************************************/
 #pragma once
 #include <optional>
+#include <utility>
+#include "bitserializer/serialization_detail/nullable_serializer.h"
 #include "bitserializer/serialization_detail/serialization_base_types.h"
 
 namespace BitSerializer
@@ -60,4 +62,17 @@ namespace BitSerializer
 			return Serialize(archive, value);
 		}
 	}
+}
+
+namespace BitSerializer::Detail
+{
+	template <typename TValue>
+	struct NullableSerializer<std::optional<TValue>>
+	{
+		template <class TArchive, class TKey>
+		static bool Serialize(TArchive& archive, TKey&& key, std::optional<TValue>& value)
+		{
+			return BitSerializer::Serialize(archive, std::forward<TKey>(key), value);
+		}
+	};
 }

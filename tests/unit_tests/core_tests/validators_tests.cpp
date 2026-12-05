@@ -3,6 +3,8 @@
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
 #include <gtest/gtest.h>
+#include <memory>
+#include <vector>
 #include "bitserializer/validate.h"
 #include "testing_tools/string_like_test_types.h"
 
@@ -49,6 +51,17 @@ TEST(ValidatorRequired, ShouldReturnCustomErrorMessage)
 	// Assert
 	ASSERT_TRUE(result.has_value());
 	EXPECT_EQ("Custom error message", result.value());
+}
+
+TEST(ValidatorRequired, ShouldCheckLoadingFlagForOptional)
+{
+	// Arrange
+	const auto validator = Validate::Required();
+	const std::optional<int> emptyValue;
+
+	// Act / Assert
+	EXPECT_TRUE(validator(emptyValue, false).has_value());
+	EXPECT_FALSE(validator(emptyValue, true).has_value());
 }
 
 //-----------------------------------------------------------------------------
@@ -102,6 +115,21 @@ TEST(ValidatorGreaterThan, ShouldReturnCustomErrorMessage)
 	// Assert
 	ASSERT_TRUE(result.has_value());
 	EXPECT_EQ("Custom error message", result.value());
+}
+
+TEST(ValidatorGreaterThan, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::GreaterThan(10);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<int>(11), true).has_value());
+	EXPECT_TRUE(validator(std::optional<int>(10), true).has_value());
+
+	EXPECT_FALSE(validator(std::shared_ptr<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_shared<int>(11), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<int>(10), true).has_value());
 }
 
 //-----------------------------------------------------------------------------
@@ -287,6 +315,21 @@ TEST(ValidatorLessThanOrEqual, ShouldReturnCustomErrorMessage)
 	EXPECT_EQ("Custom error message", result.value());
 }
 
+TEST(ValidatorLessThanOrEqual, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::LessThanOrEqual(10);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<int>(10), true).has_value());
+	EXPECT_TRUE(validator(std::optional<int>(11), true).has_value());
+
+	EXPECT_FALSE(validator(std::shared_ptr<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_shared<int>(10), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<int>(11), true).has_value());
+}
+
 //-----------------------------------------------------------------------------
 // Tests for 'Range' validator
 //-----------------------------------------------------------------------------
@@ -351,6 +394,23 @@ TEST(ValidatorRange, ShouldReturnCustomErrorMessage)
 	// Assert
 	ASSERT_TRUE(result.has_value());
 	EXPECT_EQ("Custom error message", result.value());
+}
+
+TEST(ValidatorRange, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::Range(10, 20);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<int>(10), true).has_value());
+	EXPECT_FALSE(validator(std::optional<int>(20), true).has_value());
+	EXPECT_TRUE(validator(std::optional<int>(9), true).has_value());
+	EXPECT_TRUE(validator(std::optional<int>(21), true).has_value());
+
+	EXPECT_FALSE(validator(std::shared_ptr<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_shared<int>(15), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<int>(21), true).has_value());
 }
 
 //-----------------------------------------------------------------------------
@@ -455,6 +515,42 @@ TEST(ValidatorMultipleOf, ShouldReturnCustomErrorMessage)
 	EXPECT_EQ(result2.value(), "Value must be multiple of 5 cents");
 }
 
+TEST(ValidatorMultipleOf, ShouldSupportMixedTypes)
+{
+	// A fractional divisor with an integer value
+	const auto fractional = Validate::MultipleOf(0.5);
+	EXPECT_FALSE(fractional(3, true).has_value());
+	EXPECT_FALSE(fractional(7, true).has_value());
+	EXPECT_FALSE(fractional(std::optional<int>(7), true).has_value());
+	EXPECT_TRUE(fractional(3.25f, true).has_value());
+
+	// A narrow value with a wider divisor
+	const auto wide = Validate::MultipleOf(300);
+	EXPECT_TRUE(wide(static_cast<int8_t>(44), true).has_value());
+	EXPECT_TRUE(wide(std::optional<int8_t>(44), true).has_value());
+	EXPECT_FALSE(wide(static_cast<int8_t>(0), true).has_value());
+
+	// A negative divisor with an unsigned value
+	const auto negative = Validate::MultipleOf(-2);
+	EXPECT_FALSE(negative(4u, true).has_value());
+	EXPECT_TRUE(negative(5u, true).has_value());
+}
+
+TEST(ValidatorMultipleOf, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::MultipleOf(5);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<int>(15), true).has_value());
+	EXPECT_TRUE(validator(std::optional<int>(16), true).has_value());
+
+	EXPECT_FALSE(validator(std::shared_ptr<int>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_shared<int>(15), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<int>(16), true).has_value());
+}
+
 //-----------------------------------------------------------------------------
 // Tests for 'MinSize' validator
 //-----------------------------------------------------------------------------
@@ -538,6 +634,25 @@ TEST(ValidatorMinSize, ShouldSupportStringLikeTypes)
 	EXPECT_TRUE(validator(TestStdStringLikeType(std::string(9, '#')), true).has_value());
 }
 
+TEST(ValidatorMinSize, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::MinSize(5);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("12345"), true).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("1234"), true).has_value());
+
+	EXPECT_FALSE(validator(std::shared_ptr<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_shared<std::string>("12345"), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<std::string>("1234"), true).has_value());
+
+	EXPECT_FALSE(validator(std::optional<std::vector<int>>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<std::vector<int>>(std::vector<int>(5, 0)), true).has_value());
+	EXPECT_TRUE(validator(std::optional<std::vector<int>>(std::vector<int>(4, 0)), true).has_value());
+}
+
 //-----------------------------------------------------------------------------
 // Tests for 'MaxSize' validator
 //-----------------------------------------------------------------------------
@@ -618,6 +733,25 @@ TEST(ValidatorMaxSize, ShouldSupportStringLikeTypes)
 
 	EXPECT_FALSE(validator(TestStdStringLikeType(std::string(10, '#')), true).has_value());
 	EXPECT_TRUE(validator(TestStdStringLikeType(std::string(11, '#')), true).has_value());
+}
+
+TEST(ValidatorMaxSize, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::MaxSize(5);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("12345"), true).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("123456"), true).has_value());
+
+	EXPECT_FALSE(validator(std::shared_ptr<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_shared<std::string>("12345"), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<std::string>("123456"), true).has_value());
+
+	EXPECT_FALSE(validator(std::optional<std::vector<int>>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<std::vector<int>>(std::vector<int>(5, 0)), true).has_value());
+	EXPECT_TRUE(validator(std::optional<std::vector<int>>(std::vector<int>(6, 0)), true).has_value());
 }
 
 //-----------------------------------------------------------------------------
@@ -722,6 +856,25 @@ TEST(ValidatorEmail, ShouldReturnCustomErrorMessage)
 	EXPECT_EQ("Custom error message", result.value());
 }
 
+TEST(ValidatorEmail, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::Email();
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("simple@example.com"), true).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("invalid@"), true).has_value());
+
+	EXPECT_FALSE(validator(std::shared_ptr<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_shared<std::string>("simple@example.com"), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<std::string>("invalid@"), true).has_value());
+
+	EXPECT_FALSE(validator(std::unique_ptr<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::make_unique<std::string>("simple@example.com"), true).has_value());
+	EXPECT_TRUE(validator(std::make_unique<std::string>("invalid@"), true).has_value());
+}
+
 //-----------------------------------------------------------------------------
 // Tests for 'PhoneNumber' validator
 //-----------------------------------------------------------------------------
@@ -824,6 +977,17 @@ TEST(ValidatorPhoneNumber, TestPhonesWithInvalidCharacters)
 	EXPECT_TRUE(validator("1 (555) 555-55=55", true).has_value());
 }
 
+TEST(ValidatorPhoneNumber, ShouldSupportOptionalString)
+{
+	// Arrange
+	const auto validator = Validate::PhoneNumber();
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("+1 (555) 555-55-55"), true).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("not a phone"), true).has_value());
+}
+
 //-----------------------------------------------------------------------------
 // Tests for 'Uuid' validator
 //-----------------------------------------------------------------------------
@@ -919,6 +1083,17 @@ TEST(ValidatorUuid, ShouldSupportStringLikeTypes)
 	EXPECT_FALSE(validator(TestStdStringLikeType("550e8400-e29b-41d4-a716-446655440000"), true).has_value());
 	EXPECT_FALSE(validator(TestWStringLikeType(L"550e8400-e29b-41d4-a716-446655440000"), true).has_value());
 	EXPECT_TRUE(validator(TestWStringLikeType(L"550e8400-e29b-41d4-a716-44665544000-"), true).has_value());
+}
+
+TEST(ValidatorUuid, ShouldSupportOptionalString)
+{
+	// Arrange
+	const auto validator = Validate::Uuid();
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), false).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("550e8400-e29b-41d4-a716-446655440000"), true).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("550e8400-e29b-41d4-a716"), true).has_value());
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

@@ -4,6 +4,8 @@
 *******************************************************************************/
 #pragma once
 #include <memory>
+#include <utility>
+#include "bitserializer/serialization_detail/nullable_serializer.h"
 #include "bitserializer/serialization_detail/serialization_base_types.h"
 
 namespace BitSerializer
@@ -113,4 +115,30 @@ namespace BitSerializer
 			return Serialize(archive, nullValue);
 		}
 	}
+}
+
+namespace BitSerializer::Detail
+{
+	template <typename TValue, typename TDeleter>
+	struct NullableSerializer<std::unique_ptr<TValue, TDeleter>>
+	{
+		static_assert(std::is_same_v<TDeleter, std::default_delete<TValue>>,
+			"BitSerializer. OmitIfNull supports std::unique_ptr with the default deleter only.");
+
+		template <class TArchive, class TKey>
+		static bool Serialize(TArchive& archive, TKey&& key, std::unique_ptr<TValue, TDeleter>& value)
+		{
+			return BitSerializer::Serialize(archive, std::forward<TKey>(key), value);
+		}
+	};
+
+	template <typename TValue>
+	struct NullableSerializer<std::shared_ptr<TValue>>
+	{
+		template <class TArchive, class TKey>
+		static bool Serialize(TArchive& archive, TKey&& key, std::shared_ptr<TValue>& value)
+		{
+			return BitSerializer::Serialize(archive, std::forward<TKey>(key), value);
+		}
+	};
 }

@@ -8,6 +8,7 @@
 #include "bitserializer/serialization_detail/serialization_base_types.h"
 #include "bitserializer/serialization_detail/serialization_dispatch.h"
 #include "bitserializer/serialization_detail/serialization_context.h"
+#include "bitserializer/nullable.h"
 #include "bitserializer/validate.h"
 #include "bitserializer/refine.h"
 

@@ -930,6 +930,50 @@ TEST(MsgPackArchive, SerializeStdOptionalAsObjectMember)
 }
 
 //-----------------------------------------------------------------------------
+// Tests of nullable fields with `OmitIfNull`
+//-----------------------------------------------------------------------------
+TEST(MsgPackArchive, SerializeOmitIfNullShouldSkipEmptyFields)
+{
+	// Empty values are omitted (the map size is adjusted accordingly)
+	TestClassWithNullableValues source[1];
+	const auto emptyOutput = BitSerializer::SaveObject<MsgPackArchive>(source);
+	ASSERT_GE(emptyOutput.size(), 2U);
+	EXPECT_EQ(0x91, static_cast<uint8_t>(emptyOutput[0])); // Array with one element
+	EXPECT_EQ(0x81, static_cast<uint8_t>(emptyOutput[1])); // Map with the `id` field only
+	EXPECT_EQ(std::string::npos, emptyOutput.find("optionalInt"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("sharedInt"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("uniqueInt"));
+
+	// Non-empty values are written
+	source[0].optionalInt = 7;
+	source[0].sharedInt = std::make_shared<int>(8);
+	source[0].uniqueInt = std::make_unique<int>(9);
+	const auto output = BitSerializer::SaveObject<MsgPackArchive>(source);
+	ASSERT_GE(output.size(), 2U);
+	EXPECT_EQ(0x91, static_cast<uint8_t>(output[0])); // Array with one element
+	EXPECT_EQ(0x84, static_cast<uint8_t>(output[1])); // Map with four fields
+	EXPECT_NE(std::string::npos, output.find("optionalInt"));
+	EXPECT_NE(std::string::npos, output.find("sharedInt"));
+	EXPECT_NE(std::string::npos, output.find("uniqueInt"));
+}
+
+TEST(MsgPackArchive, SerializeNullableFieldsRoundTrip)
+{
+	TestOmitIfNullRoundTrip<MsgPackArchive>();
+}
+
+TEST(MsgPackArchive, ValidateNullableFields)
+{
+	TestOmitIfNullWithNumberValidator<MsgPackArchive>();
+	TestOmitIfNullWithStringValidator<MsgPackArchive>();
+}
+
+TEST(MsgPackArchive, ShouldNotOmitNullableArrayElements)
+{
+	TestOptionalArrayElementsAreNotNullOmitted<MsgPackArchive>();
+}
+
+//-----------------------------------------------------------------------------
 // Tests of raw MsgPack payload passthrough
 //-----------------------------------------------------------------------------
 namespace

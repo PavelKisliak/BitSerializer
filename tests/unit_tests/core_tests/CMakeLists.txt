@@ -8,12 +8,14 @@ add_executable(${PROJECT_NAME}
     archive_base_tests.cpp
     bin_timestamp_tests.cpp
     key_value_tests.cpp
+    nullable_traits_tests.cpp
     serialization_archive_traits_tests.cpp
     serialization_base_types_tests.cpp
     serialization_context_tests.cpp
     serialization_object_traits_tests.cpp
     type_registry_tests.cpp
     validators_tests.cpp
+    validation_traits_tests.cpp
     refine_tests.cpp
 )
 

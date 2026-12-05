@@ -1108,6 +1108,152 @@ TEST(JsonArchive, SerializeStdOptionalAsObjectMember)
 }
 
 //-----------------------------------------------------------------------------
+// Tests of nullable fields with `OmitIfNull`
+//-----------------------------------------------------------------------------
+TEST(JsonArchive, SerializeOmitIfNullShouldSkipEmptyFields)
+{
+	// Empty values are omitted
+	TestClassWithNullableValues source[1];
+	EXPECT_EQ(R"([{"id":0}])", BitSerializer::SaveObject<JsonArchive>(source));
+
+	// Non-empty values are written
+	source[0].optionalInt = 7;
+	source[0].sharedInt = std::make_shared<int>(8);
+	source[0].uniqueInt = std::make_unique<int>(9);
+	EXPECT_EQ(R"([{"id":0,"optionalInt":7,"sharedInt":8,"uniqueInt":9}])", BitSerializer::SaveObject<JsonArchive>(source));
+
+	// String fields are omitted in the same way
+	TestClassWithNullableString stringSource[1];
+	EXPECT_EQ("[{}]", BitSerializer::SaveObject<JsonArchive>(stringSource));
+	stringSource[0].text = "user@example.com";
+	EXPECT_EQ(R"([{"text":"user@example.com"}])", BitSerializer::SaveObject<JsonArchive>(stringSource));
+}
+
+TEST(JsonArchive, SerializeOmitIfNullWithNestedValues)
+{
+	// Empty values are omitted
+	TestClassWithNullableNestedValues source[1];
+	EXPECT_EQ("[{}]", BitSerializer::SaveObject<JsonArchive>(source));
+
+	// Non-empty nested values are written
+	source[0].vector = std::vector<int>{ 1, 2 };
+	source[0].object = TestPointClass(3, 4);
+	const auto output = BitSerializer::SaveObject<JsonArchive>(source);
+	EXPECT_EQ(R"([{"vector":[1,2],"object":{"x":3,"y":4}}])", output);
+
+	// Load the nested values back
+	TestClassWithNullableNestedValues target[1];
+	BitSerializer::LoadObject<JsonArchive>(target, output);
+	ASSERT_TRUE(target[0].vector.has_value());
+	EXPECT_EQ((std::vector<int>{ 1, 2 }), target[0].vector.value()); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
+	ASSERT_TRUE(target[0].object.has_value());
+	EXPECT_EQ(TestPointClass(3, 4), target[0].object.value()); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
+}
+
+namespace CustomNullableJsonTest
+{
+	struct TestNullableString
+	{
+		std::optional<std::string> value;
+
+		explicit operator bool() const noexcept { return value.has_value(); }
+		std::string& operator*() noexcept { return *value; } // NOLINT(bugprone-unchecked-optional-access) - The caller checked the value.
+		const std::string& operator*() const noexcept { return *value; } // NOLINT(bugprone-unchecked-optional-access) - The caller checked the value.
+	};
+
+	template <class TArchive, class TKey>
+	static bool Serialize(TArchive& archive, TKey&& key, TestNullableString& value)
+	{
+		if constexpr (TArchive::IsLoading())
+		{
+			std::string temp;
+			if (BitSerializer::Serialize(archive, std::forward<TKey>(key), temp)) {
+				value.value = std::move(temp);
+				return true;
+			}
+			value.value.reset();
+			return false;
+		}
+		else
+		{
+			return BitSerializer::Serialize(archive, std::forward<TKey>(key), *value);
+		}
+	}
+
+	class TestClassWithNullable
+	{
+	public:
+		template <class TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("value", BitSerializer::OmitIfNull(value),
+				BitSerializer::Validate::MinSize(2));
+		}
+
+		TestNullableString value;
+	};
+}
+
+TEST(JsonArchive, SerializeCustomNullableWithValidator)
+{
+	using CustomNullableJsonTest::TestClassWithNullable;
+
+	// An empty value is omitted and is not validated
+	{
+		TestClassWithNullable source[1];
+		const auto output = BitSerializer::SaveObject<JsonArchive>(source);
+		EXPECT_EQ("[{}]", output);
+
+		TestClassWithNullable target[1];
+		target[0].value.value = "filled";
+		EXPECT_NO_THROW(BitSerializer::LoadObject<JsonArchive>(target, output));
+		EXPECT_FALSE(target[0].value.value.has_value());
+	}
+
+	// An invalid value produces a validation error
+	{
+		TestClassWithNullable source[1];
+		source[0].value.value = "x";
+		const auto output = BitSerializer::SaveObject<JsonArchive>(source);
+		EXPECT_EQ(R"([{"value":"x"}])", output);
+
+		TestClassWithNullable target[1];
+		const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+			BitSerializer::LoadObject<JsonArchive>(target, output);
+		});
+		EXPECT_EQ(BitSerializer::SerializationErrorCode::FailedValidation, ex.GetErrorCode());
+	}
+
+	// A valid value passes validation and is loaded
+	{
+		TestClassWithNullable source[1];
+		source[0].value.value = "xy";
+		const auto output = BitSerializer::SaveObject<JsonArchive>(source);
+
+		TestClassWithNullable target[1];
+		BitSerializer::LoadObject<JsonArchive>(target, output);
+		ASSERT_TRUE(target[0].value.value.has_value());
+		EXPECT_EQ("xy", target[0].value.value.value()); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
+	}
+}
+
+TEST(JsonArchive, SerializeNullableFieldsRoundTrip)
+{
+	TestOmitIfNullRoundTrip<JsonArchive>();
+}
+
+TEST(JsonArchive, ValidateNullableFields)
+{
+	TestOmitIfNullWithNumberValidator<JsonArchive>();
+	TestOmitIfNullWithStringValidator<JsonArchive>();
+}
+
+TEST(JsonArchive, ShouldNotOmitNullableArrayElements)
+{
+	TestOptionalArrayElementsAreNotNullOmitted<JsonArchive>();
+}
+
+//-----------------------------------------------------------------------------
 // Tests of `std::variant` (wire-format shape tests; logic covered in "unit_tests/std_types_tests")
 //-----------------------------------------------------------------------------
 BITSERIALIZER_REGISTER_TYPE(int, "Int")

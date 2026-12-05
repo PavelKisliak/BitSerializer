@@ -10,6 +10,7 @@
 #include "testing_tools/common_test_methods.h"
 #include "testing_tools/string_like_test_types.h"
 #include "testing_tools/common_json_test_methods.h"
+#include "bitserializer/types/std/memory.h"
 
 //-----------------------------------------------------------------------------
 // Tests of serialization for base types.
@@ -694,4 +695,15 @@ TEST(BaseTypes, ThrowValidationExceptionWhenNumberOverflowInt32) {
 }
 TEST(BaseTypes, ThrowValidationExceptionWhenNumberOverflowFloat) {
 	TestOverflowNumberPolicy<ArchiveStub, double, float>(OverflowNumberPolicy::Skip);
+}
+
+//-----------------------------------------------------------------------------
+// Tests of nullable fields
+//-----------------------------------------------------------------------------
+TEST(BaseTypes, ShouldOmitEmptyNullableFields) {
+	TestOmitIfNullRoundTrip<ArchiveStub>();
+}
+
+TEST(BaseTypes, ShouldNotOmitNullableArrayElements) {
+	TestOptionalArrayElementsAreNotNullOmitted<ArchiveStub>();
 }

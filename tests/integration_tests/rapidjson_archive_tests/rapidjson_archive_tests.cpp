@@ -873,6 +873,38 @@ TEST(RapidJsonArchive, SerializeStdOptionalAsObjectMember)
 }
 
 //-----------------------------------------------------------------------------
+// Tests of nullable fields with `OmitIfNull`
+//-----------------------------------------------------------------------------
+TEST(RapidJsonArchive, SerializeOmitIfNullShouldSkipEmptyFields)
+{
+	// Empty values are omitted
+	TestClassWithNullableValues source[1];
+	EXPECT_EQ(R"([{"id":0}])", BitSerializer::SaveObject<JsonArchive>(source));
+
+	// Non-empty values are written
+	source[0].optionalInt = 7;
+	source[0].sharedInt = std::make_shared<int>(8);
+	source[0].uniqueInt = std::make_unique<int>(9);
+	EXPECT_EQ(R"([{"id":0,"optionalInt":7,"sharedInt":8,"uniqueInt":9}])", BitSerializer::SaveObject<JsonArchive>(source));
+}
+
+TEST(RapidJsonArchive, SerializeNullableFieldsRoundTrip)
+{
+	TestOmitIfNullRoundTrip<JsonArchive>();
+}
+
+TEST(RapidJsonArchive, ValidateNullableFields)
+{
+	TestOmitIfNullWithNumberValidator<JsonArchive>();
+	TestOmitIfNullWithStringValidator<JsonArchive>();
+}
+
+TEST(RapidJsonArchive, ShouldNotOmitNullableArrayElements)
+{
+	TestOptionalArrayElementsAreNotNullOmitted<JsonArchive>();
+}
+
+//-----------------------------------------------------------------------------
 // Tests of `std::variant` (wire-format shape tests; logic covered in "unit_tests/std_types_tests")
 //-----------------------------------------------------------------------------
 BITSERIALIZER_REGISTER_TYPE(int, "Int")

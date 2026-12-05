@@ -10,6 +10,7 @@
 #include "bitserializer/common/text.h"
 #include "bitserializer/convert.h"
 #include "bitserializer/serialization_detail/object_traits.h"
+#include "bitserializer/serialization_detail/nullable_traits.h"
 
 namespace BitSerializer::Refine
 {
@@ -49,6 +50,23 @@ namespace BitSerializer::Refine
 
 	namespace Detail
 	{
+		/**
+		 * @brief Type of the value after unwrapping a nullable wrapper.
+		 *
+		 * For example, `std::optional<T>` becomes `T`.
+		 */
+		template <typename T>
+		using UnwrappedType = BitSerializer::Detail::nullable_value_t<T>;
+
+		/**
+		 * @brief Determines whether a string transformation can be marked as `noexcept`.
+		 *
+		 * A nullable target can throw when its dereference operator throws.
+		 */
+		template <typename TString>
+		inline constexpr bool is_nothrow_transform_v =
+			is_enumerable_v<UnwrappedType<TString>> && BitSerializer::Detail::is_nothrow_nullable_v<TString>;
+
 		/**
 		 * @brief Applies a character transformation to a mutable string-like value.
 		 *
@@ -93,8 +111,8 @@ namespace BitSerializer::Refine
 		template <typename TString>
 		void operator()(TString& str, bool isLoaded) const
 		{
-			constexpr auto isEnumerable = is_enumerable_v<TString>;
-			constexpr auto isStringLike = Convert::Detail::is_string_type_v<TString>;
+			constexpr auto isEnumerable = is_enumerable_v<Detail::UnwrappedType<TString>>;
+			constexpr auto isStringLike = Convert::Detail::is_string_type_v<Detail::UnwrappedType<TString>>;
 			static_assert(isEnumerable || isStringLike,
 				"BitSerializer. Target string must support iterators or be registered as a string-like type.");
 
@@ -102,17 +120,18 @@ namespace BitSerializer::Refine
 				return;
 			}
 
+			auto& actual = BitSerializer::Detail::UnwrapNullable(str);
 			if constexpr (isEnumerable) {
-				Text::TrimWhitespace(str);
+				Text::TrimWhitespace(actual);
 			}
 			else
 			{
 				using namespace Convert::Detail;
-				const auto view = Convert::ToStringView(str);
+				const auto view = Convert::ToStringView(actual);
 				using char_type = typename decltype(view)::value_type;
 				std::basic_string<char_type> buffer(view);
 				Text::TrimWhitespace(buffer);
-				AssignString(str, std::basic_string_view<char_type>(buffer));
+				AssignString(actual, std::basic_string_view<char_type>(buffer));
 			}
 		}
 	};
@@ -124,11 +143,13 @@ namespace BitSerializer::Refine
 	{
 	public:
 		template <typename TString>
-		void operator()(TString& str, bool isLoaded) const noexcept(is_enumerable_v<TString>)
+		void operator()(TString& str, bool isLoaded) const
+			noexcept(Detail::is_nothrow_transform_v<TString>)
 		{
 			if (isLoaded)
 			{
-				Detail::TransformChars(str, [](auto& c)
+				auto& actual = BitSerializer::Detail::UnwrapNullable(str);
+				Detail::TransformChars(actual, [](auto& c)
 				{
 					c = Text::ToAsciiLower(c);
 				});
@@ -143,11 +164,13 @@ namespace BitSerializer::Refine
 	{
 	public:
 		template <typename TString>
-		void operator()(TString& str, bool isLoaded) const noexcept(is_enumerable_v<TString>)
+		void operator()(TString& str, bool isLoaded) const
+			noexcept(Detail::is_nothrow_transform_v<TString>)
 		{
 			if (isLoaded)
 			{
-				Detail::TransformChars(str, [](auto& c)
+				auto& actual = BitSerializer::Detail::UnwrapNullable(str);
+				Detail::TransformChars(actual, [](auto& c)
 				{
 					c = Text::ToAsciiUpper(c);
 				});

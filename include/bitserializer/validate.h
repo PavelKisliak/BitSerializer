@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 #include "bitserializer/serialization_detail/object_traits.h"
+#include "bitserializer/serialization_detail/nullable_traits.h"
 #include "bitserializer/convert.h"
 
 /**
@@ -48,6 +49,11 @@ namespace BitSerializer::Validate
 
 	namespace Detail
 	{
+		/**
+		 * @brief Compares a value with a threshold of type `T`.
+		 *
+		 * The value is converted to the threshold type before comparison.
+		 */
 		template <typename T, template <typename> class TCompareOp>
 		class Compare
 		{
@@ -57,14 +63,18 @@ namespace BitSerializer::Validate
 				, mErrorMessage(errorMessage)
 			{ }
 
-			[[nodiscard]] std::optional<std::string> operator()(const T& value, bool isLoaded) const
+			template <class TValue>
+			[[nodiscard]] std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
 			{
+				// Automatically pass if value is not loaded.
+				// "Required" validator should be used to check this case.
 				if (!isLoaded) {
 					return std::nullopt;
 				}
 
+				const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
 				TCompareOp<T> comp;
-				if (!comp(value, mThreshold)) {
+				if (!comp(actual, mThreshold)) {
 					return mErrorMessage ? mErrorMessage : GenerateDefaultMessage();
 				}
 				return std::nullopt;
@@ -149,14 +159,16 @@ namespace BitSerializer::Validate
 			, mErrorMessage(errorMessage)
 		{ }
 
-		std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
+		template <class T>
+		std::optional<std::string> operator()(const T& value, bool isLoaded) const
 		{
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
 			if (!isLoaded) {
 				return std::nullopt;
 			}
 
-			if (value < mMin || value > mMax)
+			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
+			if (actual < mMin || actual > mMax)
 			{
 				if (mErrorMessage) {
 					return mErrorMessage;
@@ -178,6 +190,7 @@ namespace BitSerializer::Validate
 	 *
 	 * For floating-point types, uses epsilon-based comparison to handle precision issues.
 	 * Negative divisors are supported.
+	 * The value is converted to the divisor type before checking.
 	 *
 	 * @throws std::invalid_argument If the divisor is zero or too small.
 	 */
@@ -204,23 +217,27 @@ namespace BitSerializer::Validate
 			}
 		}
 
-		[[nodiscard]] std::optional<std::string> operator()(const T& value, bool isLoaded) const
+		template <class TValue>
+		[[nodiscard]] std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
 		{
 			if (!isLoaded) {
 				return std::nullopt;
 			}
 
+			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
+			const T actualValue = static_cast<T>(actual);
+
 			if constexpr (std::is_integral_v<T>)
 			{
-				if (value % mDivisor == T{ 0 }) {
+				if (actualValue % mDivisor == T{ 0 }) {
 					return std::nullopt;
 				}
 			}
 			else if constexpr (std::is_floating_point_v<T>)
 			{
 				// For floating-point types - epsilon-based comparison
-				const T remainder = std::fmod(std::abs(value), mDivisor);
-				const T epsilon = std::numeric_limits<T>::epsilon() * std::abs(value);
+				const T remainder = std::fmod(std::abs(actualValue), mDivisor);
+				const T epsilon = std::numeric_limits<T>::epsilon() * std::abs(actualValue);
 				if (remainder <= epsilon || std::abs(mDivisor - remainder) <= epsilon) {
 					return std::nullopt;
 				}
@@ -254,8 +271,9 @@ namespace BitSerializer::Validate
 		template <class TValue>
 		std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
 		{
-			constexpr auto isStringLike = Convert::Detail::is_convertible_to_string_view_v<TValue>;
-			constexpr auto hasSizeMethod = has_size_v<TValue>;
+			using TActual = BitSerializer::Detail::nullable_value_t<TValue>;
+			constexpr auto isStringLike = Convert::Detail::is_convertible_to_string_view_v<TActual>;
+			constexpr auto hasSizeMethod = has_size_v<TActual>;
 			static_assert(isStringLike || hasSizeMethod,
 				"BitSerializer. 'MinSize' validator can only be used for string-like types or types with a size() method.");
 
@@ -264,12 +282,13 @@ namespace BitSerializer::Validate
 				return std::nullopt;
 			}
 
+			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
 			size_t valueSize;
 			if constexpr (isStringLike) {
-				valueSize = Convert::ToStringView(value).size();
+				valueSize = Convert::ToStringView(actual).size();
 			}
 			else {
-				valueSize = value.size();
+				valueSize = actual.size();
 			}
 
 			if (valueSize >= mMinSize) {
@@ -308,8 +327,9 @@ namespace BitSerializer::Validate
 		template <class TValue>
 		std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
 		{
-			constexpr auto isStringLike = Convert::Detail::is_convertible_to_string_view_v<TValue>;
-			constexpr auto hasSizeMethod = has_size_v<TValue>;
+			using TActual = BitSerializer::Detail::nullable_value_t<TValue>;
+			constexpr auto isStringLike = Convert::Detail::is_convertible_to_string_view_v<TActual>;
+			constexpr auto hasSizeMethod = has_size_v<TActual>;
 			static_assert(isStringLike || hasSizeMethod,
 				"BitSerializer. 'MaxSize' validator can only be used for string-like types or types with a size() method.");
 
@@ -318,12 +338,13 @@ namespace BitSerializer::Validate
 				return std::nullopt;
 			}
 
+			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
 			size_t valueSize;
 			if constexpr (isStringLike) {
-				valueSize = Convert::ToStringView(value).size();
+				valueSize = Convert::ToStringView(actual).size();
 			}
 			else {
-				valueSize = value.size();
+				valueSize = actual.size();
 			}
 
 			if (valueSize <= mMaxSize) {
@@ -357,7 +378,7 @@ namespace BitSerializer::Validate
 			: mErrorMessage(errorMessage)
 		{ }
 
-		template <typename T, std::enable_if_t<Convert::Detail::is_convertible_to_string_view_v<T>, int> = 0>
+		template <typename T, std::enable_if_t<Convert::Detail::is_convertible_to_string_view_v<BitSerializer::Detail::nullable_value_t<T>>, int> = 0>
 		std::optional<std::string> operator() (const T& value, bool isLoaded) const
 		{
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
@@ -374,7 +395,7 @@ namespace BitSerializer::Validate
 
 			bool isValid = true, isLocalPart = true;
 			int currentLabelSize = 0, startDomainPos = 0, lastDotPos = -1;
-			const auto str = Convert::ToStringView(value);
+			const auto str = Convert::ToStringView(BitSerializer::Detail::UnwrapNullable(value));
 			const auto strSize = static_cast<int>(str.size());
 			using char_type = std::make_unsigned_t<typename decltype(str)::value_type>;
 			for (int i = 0; i < strSize && isValid; ++i)
@@ -477,7 +498,7 @@ namespace BitSerializer::Validate
 			, mErrorMessage(errorMessage)
 		{ }
 
-		template <typename T, std::enable_if_t<Convert::Detail::is_convertible_to_string_view_v<T>, int> = 0>
+		template <typename T, std::enable_if_t<Convert::Detail::is_convertible_to_string_view_v<BitSerializer::Detail::nullable_value_t<T>>, int> = 0>
 		std::optional<std::string> operator()(const T& value, bool isLoaded) const
 		{
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
@@ -491,7 +512,7 @@ namespace BitSerializer::Validate
 			size_t digitCount = 0;
 			const char* error = nullptr;
 
-			const auto str = Convert::ToStringView(value);
+			const auto str = Convert::ToStringView(BitSerializer::Detail::UnwrapNullable(value));
 			const size_t strSize = str.size();
 
 			using char_type = std::make_unsigned_t<typename decltype(str)::value_type>;
@@ -586,11 +607,13 @@ namespace BitSerializer::Validate
 				return std::nullopt;
 			}
 
-			if constexpr (Convert::Detail::is_convertible_to_string_view_v<TContainer>) {
-				return ValidateString(Convert::ToStringView(value));
+			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
+			using TActual = std::remove_cv_t<std::remove_reference_t<decltype(actual)>>;
+			if constexpr (Convert::Detail::is_convertible_to_string_view_v<TActual>) {
+				return ValidateString(Convert::ToStringView(actual));
 			}
 			else {
-				return ValidateString(value);
+				return ValidateString(actual);
 			}
 		}
 

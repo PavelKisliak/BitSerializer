@@ -6,6 +6,8 @@
 #include "bitserializer/key_value.h"
 #include "bitserializer/serialization_detail/archive_traits.h"
 #include "bitserializer/serialization_detail/archive_key.h"
+#include "bitserializer/serialization_detail/nullable_traits.h"
+#include "bitserializer/serialization_detail/validation_traits.h"
 
 namespace BitSerializer::Detail
 {
@@ -48,16 +50,23 @@ namespace BitSerializer::Detail
 		// Handle validation only during loading
 		if constexpr (TArchive::IsLoading())
 		{
+			using TValidationValue = typename validation_value<std::remove_reference_t<TValue>>::type;
+
 			keyValue.VisitArgs([result, &keyValue, &archive](auto& handler)
 			{
 				using HandlerType = std::decay_t<decltype(handler)>;
-				constexpr auto isValidator = is_validator_v<HandlerType, TValue>;
-				constexpr auto isRefiner = is_refiner_v<HandlerType, TValue>;
+				constexpr auto isValidator = is_validator_v<HandlerType, TValidationValue>;
+				constexpr auto isRefiner = is_refiner_v<HandlerType, TValidationValue>;
 				static_assert(isValidator || isRefiner, "BitSerializer. Unknown signature of argument passed to KeyValue");
+
+				// A value wrapper (e.g. OmitIfNull) can provide its own target for validators and refiners.
+				// The named variable keeps a temporary value alive for the handler call.
+				decltype(auto) storedValue = keyValue.GetValue();
+				auto&& target = GetValidationTarget(storedValue);
 
 				if constexpr (isValidator)
 				{
-					if (auto validationError = handler(keyValue.GetValue(), result))
+					if (auto validationError = handler(target, result))
 					{
 						auto path = archive.GetPath() + TArchive::path_separator + Convert::ToString(keyValue.GetKey());
 						archive.GetContext().AddValidationError(std::move(path), std::move(*validationError));
@@ -65,7 +74,7 @@ namespace BitSerializer::Detail
 				}
 				else if constexpr (isRefiner)
 				{
-					handler(keyValue.GetValue(), result);
+					handler(target, result);
 				}
 			});
 		}
@@ -118,7 +127,9 @@ namespace BitSerializer::Detail
 	void Dispatch(TArchive& archive, PropertyValue<TKey, TValue, TArgs...>&& propValue)
 	{
 		constexpr auto hasSupportAttributes = BitSerializer::can_serialize_attribute_v<TArchive>;
-		constexpr auto isConvertible = Convert::IsConvertible<TValue, typename TArchive::key_type>();
+		using TValidationValue = typename validation_value<std::remove_reference_t<TValue>>::type;
+		using TEffectiveValue = nullable_value_t<TValidationValue>;
+		constexpr auto isConvertible = Convert::IsConvertible<TEffectiveValue, typename TArchive::key_type>();
 
 		if constexpr (isConvertible && hasSupportAttributes)
 		{

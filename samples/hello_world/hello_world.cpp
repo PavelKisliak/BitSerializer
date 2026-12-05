@@ -2,6 +2,7 @@
 #include "bitserializer/bit_serializer.h"
 #include "bitserializer/json_archive.h"
 #include "bitserializer/csv_archive.h"
+#include "bitserializer/types/std/optional.h"
 #include "bitserializer/types/std/vector.h"
 #include "bitserializer/types/std/chrono.h"
 
@@ -17,8 +18,8 @@ struct User
 	std::chrono::system_clock::time_point Birthday;
 	std::string Email;
 	// Optional fields (maybe absent or `null` in the source JSON)
-	std::string PhoneNumber;
-	std::u32string NickName;
+	std::optional<std::string> PhoneNumber;
+	std::optional<std::u32string> NickName;
 	std::string Language;
 
 	template <class TArchive>
@@ -30,8 +31,9 @@ struct User
 		archive << KeyValue("Name", Name, Required(), Validate::MaxSize(32));
 		archive << KeyValue("Email", Email, Required(), Refine::TrimWhitespace(), Validate::Email());
 		// Optional field (should be empty or contain a valid phone number)
-		archive << KeyValue("PhoneNumber", PhoneNumber, Refine::TrimWhitespace(), Validate::PhoneNumber());
-		archive << KeyValue("NickName", NickName);
+		archive << KeyValue("PhoneNumber", OmitIfNull(PhoneNumber), Refine::TrimWhitespace(), Validate::PhoneNumber());
+		// `OmitIfNull` skips an empty value when saving (CSV writes an empty cell)
+		archive << KeyValue("NickName", OmitIfNull(NickName));
 		// Use fallback value "en" if missing data
 		archive << KeyValue("Language", Language, Refine::ToLowerCase(), Fallback("en"));
 	}
@@ -49,10 +51,18 @@ int main()	// NOLINT(bugprone-exception-escape)
 	std::vector<User> users;
 	BitSerializer::LoadObject<JsonArchive>(users, sourceJson);
 
-	// Save to CSV
+	// Save back to JSON: empty nullable fields are omitted
+	SerializationOptions jsonOptions;
+	jsonOptions.formatOptions.enableFormat = true;
+	jsonOptions.formatOptions.paddingChar = ' ';
+	jsonOptions.formatOptions.paddingCharNum = 4;
+	std::string json;
+	BitSerializer::SaveObject<JsonArchive>(users, json, jsonOptions);
+
+	// Save to CSV: empty nullable fields are written as empty cells
 	std::string csv;
 	BitSerializer::SaveObject<CsvArchive>(users, csv);
 
-	std::cout << csv << std::endl;
+	std::cout << "JSON:\n" << json << "\nCSV:\n" << csv << std::endl;
 	return EXIT_SUCCESS;
 }

@@ -107,6 +107,7 @@ The example highlights the flexibility of the library in handling different data
 #include "bitserializer/bit_serializer.h"
 #include "bitserializer/json_archive.h"
 #include "bitserializer/csv_archive.h"
+#include "bitserializer/types/std/optional.h"
 #include "bitserializer/types/std/vector.h"
 #include "bitserializer/types/std/chrono.h"
 
@@ -122,8 +123,8 @@ struct User
     std::chrono::system_clock::time_point Birthday;
     std::string Email;
     // Optional fields (maybe absent or `null` in the source JSON)
-    std::string PhoneNumber;
-    std::u32string NickName;
+    std::optional<std::string> PhoneNumber;
+    std::optional<std::u32string> NickName;
     std::string Language;
 
     template <class TArchive>
@@ -135,8 +136,9 @@ struct User
         archive << KeyValue("Name", Name, Required(), Validate::MaxSize(32));
         archive << KeyValue("Email", Email, Required(), Refine::TrimWhitespace(), Validate::Email());
         // Optional field (should be empty or contain a valid phone number)
-        archive << KeyValue("PhoneNumber", PhoneNumber, Refine::TrimWhitespace(), Validate::PhoneNumber());
-        archive << KeyValue("NickName", NickName);
+        archive << KeyValue("PhoneNumber", OmitIfNull(PhoneNumber), Refine::TrimWhitespace(), Validate::PhoneNumber());
+        // `OmitIfNull` skips an empty value when saving (CSV writes an empty cell)
+        archive << KeyValue("NickName", OmitIfNull(NickName));
         // Use fallback value "en" if missing data
         archive << KeyValue("Language", Language, Refine::ToLowerCase(), Fallback("en"));
     }
@@ -154,16 +156,53 @@ int main()  // NOLINT(bugprone-exception-escape)
     std::vector<User> users;
     BitSerializer::LoadObject<JsonArchive>(users, sourceJson);
 
-    // Save to CSV
+    // Save back to JSON: empty nullable fields are omitted
+    SerializationOptions jsonOptions;
+    jsonOptions.formatOptions.enableFormat = true;
+    jsonOptions.formatOptions.paddingChar = ' ';
+    jsonOptions.formatOptions.paddingCharNum = 4;
+    std::string json;
+    BitSerializer::SaveObject<JsonArchive>(users, json, jsonOptions);
+
+    // Save to CSV: empty nullable fields are written as empty cells
     std::string csv;
     BitSerializer::SaveObject<CsvArchive>(users, csv);
 
-    std::cout << csv << std::endl;
+    std::cout << "JSON:\n" << json << "\nCSV:\n" << csv << std::endl;
     return EXIT_SUCCESS;
 }
 ```
 Example output:
 ```
+JSON:
+[
+    {
+        "Id": 1,
+        "Birthday": "1998-05-15T00:00:00.0000000Z",
+        "Name": "John Doe",
+        "Email": "john.doe@example.com",
+        "PhoneNumber": "+(123) 4567890",
+        "NickName": "JD",
+        "Language": "en"
+    },
+    {
+        "Id": 2,
+        "Birthday": "1993-08-20T00:00:00.0000000Z",
+        "Name": "Alice Smith",
+        "Email": "alice.smith@example.com",
+        "PhoneNumber": "+(098) 765-43-21",
+        "NickName": "Ali",
+        "Language": "en"
+    },
+    {
+        "Id": 3,
+        "Birthday": "2001-03-10T00:00:00.0000000Z",
+        "Name": "Ivan Petrov",
+        "Email": "ivan.petrov@example.com",
+        "Language": "ru"
+    }
+]
+CSV:
 Id,Birthday,Name,Email,PhoneNumber,NickName,Language
 1,1998-05-15T00:00:00.0000000Z,John Doe,john.doe@example.com,+(123) 4567890,JD,en
 2,1993-08-20T00:00:00.0000000Z,Alice Smith,alice.smith@example.com,+(098) 765-43-21,Ali,en
@@ -175,7 +214,7 @@ Id,Birthday,Name,Email,PhoneNumber,NickName,Language
 > treated as already-decoded text and must not contain a BOM. Use the stream/file overloads when the
 > source may contain a BOM or another encoding; see [Input and output data types](#input-and-output-data-types).
 
-BitSerializer treats missing fields as optional by default, but you can enforce mandatory fields using the `Required()` validator. This approach eliminates the need for workarounds like using `std::optional`, simplifying your business logic by avoiding repetitive checks for value existence. The library's robust validation system collects all invalid fields during deserialization, enabling comprehensive error reporting (with localization support if needed). Additionally, BitSerializer ensures type safety by throwing exceptions for type mismatches or overflow errors, such as when deserializing values that exceed the capacity of the target type.
+BitSerializer treats missing fields as optional by default, but you can enforce mandatory fields using the `Required()` validator. Use `std::optional` with `OmitIfNull` when absence must be preserved as a distinct state: an empty value is skipped on saving (CSV writes an empty cell). The library's robust validation system collects all invalid fields during deserialization, enabling comprehensive error reporting (with localization support if needed). Additionally, BitSerializer ensures type safety by throwing exceptions for type mismatches or overflow errors, such as when deserializing values that exceed the capacity of the target type.
 
 ### Performance overview
 BitSerializer prioritizes reliability and usability, but we understand that performance remains a critical factor for serialization libraries.
@@ -583,6 +622,34 @@ BitSerializer has built-in serialization for all STD containers and most other c
 | std::filesystem::path | #include "bitserializer/types/std/filesystem.h" |
 
 Few words about serialization smart pointers. There is no any system footprints in output archive, for example empty smart pointer will be serialized as `NULL` type in JSON or in any other suitable way for other archive types. When an object is loading into an empty smart pointer, it will be created, and vice versa, when the loaded object is `NULL` or does not exist, the smart pointer will be reset. Polymorphism are not supported you should take care about such types by yourself.
+
+#### Nullable fields and `OmitIfNull`
+
+`std::optional` and smart pointers are saved as `null` (or another representation supported by the format) when they are empty. For schemas where an absent field is different from an explicit `null` (for example a non-required property of an OpenAPI model), wrap the value with `OmitIfNull`:
+
+```cpp
+#include "bitserializer/types/std/optional.h" // serializer for the wrapped type
+
+struct User
+{
+    std::optional<std::string> email;
+
+    template <class TArchive>
+    void Serialize(TArchive& archive)
+    {
+        archive << KeyValue("email", OmitIfNull(email), Validate::Email());
+    }
+};
+```
+
+With this wrapper an empty value is not written at all (the key is omitted), while a non-empty value is saved as usual. Loading works as for any nullable value: an absent key leaves the value empty. CSV is positional, so an empty value is written as an empty cell instead of being omitted; an empty cell of a string column loads as an empty string, so `OmitIfNull` cannot preserve absence for strings in CSV.
+
+`OmitIfNull` is declared in `bitserializer/nullable.h` and is included by the core header. It works with any nullable class that has an explicit boolean conversion and `operator*`: `std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>` and custom optional-like types. Raw pointers and `std::weak_ptr` are not supported. Include the serializer header for the wrapped type as usual (`types/std/optional.h`, `types/std/memory.h`). It only applies to named fields (`KeyValue`, `AttributeValue`, `PropertyValue`); array elements are never omitted. `PropertyValue` resolves nullable values to their underlying type, so a nullable string is serialized as an XML attribute.
+
+Custom nullable types can provide a `Serialize()` overload in their namespace or specialize `BitSerializer::Detail::NullableSerializer`. The serializer must return `false` when the value is empty or absent and leave the nullable empty. A successful load must leave a value. The type must provide a const boolean conversion and `operator*` returning a reference; `operator*` must be available for const and non-const values. Exceptions from these operators propagate to the caller.
+
+> [!NOTE]
+> `Required()` checks whether a value was loaded, so it cannot distinguish an absent key from an explicit `null` for nullable values. If that distinction matters, use a separate flag or handle the field manually.
 
 `std::span` is a non-owning view. Saving works for both fixed and dynamic extents; loading writes into the existing span elements, so the target must already reference enough storage and the number of loaded items must match the span size. `std::span<const T>` is save-only.
 
@@ -1605,6 +1672,9 @@ All validators are declared in the `BitSerializer::Validate` namespace (except `
 > [!NOTE]
 > Comparison validators (`GreaterThan`, `LessThan`, etc.) support any type that implements the corresponding comparison operators, including `std::chrono` time points and durations.
 
+> [!NOTE]
+> Built-in validators also accept nullable values (`std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>`). The value is validated only when it is present; an empty value passes all validators except `Required()`.
+
 #### Custom validation
 For domain-specific validation logic, you can provide custom lambda validators:
 ```cpp
@@ -1742,6 +1812,7 @@ Available refiners:
 
 All refiners are declared in the `BitSerializer::Refine` namespace, except `Fallback` which also has alias in the `BitSerializer`.
 It's quite easy to write your own refiner or use a lambda function (similar to validators).
+String refiners also accept nullable values (`std::optional<std::string>`, `std::unique_ptr<std::string>`, `std::shared_ptr<std::string>`); the value is modified only when it was loaded.
 
 ### Compile-time format validation
 BitSerializer performs format-specific validation during compilation, catching serialization errors before runtime by verifying your code against the actual constraints of the target output format. This will help you get immediate feedback, ensuring that your serialized data always conforms to the target format specification.

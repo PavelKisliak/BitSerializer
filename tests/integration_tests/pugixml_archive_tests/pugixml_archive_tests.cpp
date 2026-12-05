@@ -655,6 +655,88 @@ TEST(PugiXmlArchive, SerializeStdOptionalAsObjectMember)
 }
 
 //-----------------------------------------------------------------------------
+// Tests of nullable fields with `OmitIfNull`
+//-----------------------------------------------------------------------------
+TEST(PugiXmlArchive, SerializeOmitIfNullShouldSkipEmptyElements)
+{
+	// Empty values are omitted
+	TestClassWithNullableValues source[1];
+	const auto emptyOutput = BitSerializer::SaveObject<XmlArchive>(source);
+	EXPECT_EQ(std::string::npos, emptyOutput.find("optionalInt"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("sharedInt"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("uniqueInt"));
+
+	// Non-empty values are written
+	source[0].optionalInt = 7;
+	source[0].sharedInt = std::make_shared<int>(8);
+	source[0].uniqueInt = std::make_unique<int>(9);
+	const auto output = BitSerializer::SaveObject<XmlArchive>(source);
+	EXPECT_NE(std::string::npos, output.find("optionalInt"));
+	EXPECT_NE(std::string::npos, output.find("sharedInt"));
+	EXPECT_NE(std::string::npos, output.find("uniqueInt"));
+}
+
+TEST(PugiXmlArchive, SerializeOmitIfNullShouldSkipEmptyAttributesAndProperties)
+{
+	// Empty values are omitted, including `PropertyValue` which defaults to an attribute
+	TestClassWithNullableXmlFields source;
+	const auto emptyOutput = BitSerializer::SaveObject<XmlArchive>(source);
+	EXPECT_EQ(std::string::npos, emptyOutput.find("attributeText"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("propertyText"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("attributeNumber"));
+
+	// Non-empty values are written as attributes
+	source.attributeText = "text";
+	source.propertyText = "property";
+	source.attributeNumber = std::make_shared<int>(5);
+	const auto output = BitSerializer::SaveObject<XmlArchive>(source);
+	EXPECT_NE(std::string::npos, output.find("attributeText=\"text\""));
+	EXPECT_NE(std::string::npos, output.find("propertyText=\"property\""));
+	EXPECT_NE(std::string::npos, output.find("attributeNumber=\"5\""));
+
+	// Load back the saved attributes
+	TestClassWithNullableXmlFields target;
+	BitSerializer::LoadObject<XmlArchive>(target, output);
+	ASSERT_TRUE(target.attributeText.has_value());
+	EXPECT_EQ("text", target.attributeText.value()); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
+	ASSERT_TRUE(target.propertyText.has_value());
+	EXPECT_EQ("property", target.propertyText.value()); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
+	ASSERT_FALSE(!target.attributeNumber);
+	EXPECT_EQ(5, *target.attributeNumber);
+}
+
+TEST(PugiXmlArchive, PropertyValueShouldResolvePlainNullableTypes)
+{
+	// Arrange
+	TestClassWithNullableProperties source;
+	source.text = "text";
+	source.number = 5;
+
+	// Act
+	const auto output = BitSerializer::SaveObject<XmlArchive>(source);
+
+	// Assert: plain nullable values are also resolved to their underlying types
+	EXPECT_NE(std::string::npos, output.find("text=\"text\""));
+	EXPECT_NE(std::string::npos, output.find("number=\"5\""));
+}
+
+TEST(PugiXmlArchive, SerializeNullableFieldsRoundTrip)
+{
+	TestOmitIfNullRoundTrip<XmlArchive>();
+}
+
+TEST(PugiXmlArchive, ValidateNullableFields)
+{
+	TestOmitIfNullWithNumberValidator<XmlArchive>();
+	TestOmitIfNullWithStringValidator<XmlArchive>();
+}
+
+TEST(PugiXmlArchive, ShouldNotOmitNullableArrayElements)
+{
+	TestOptionalArrayElementsAreNotNullOmitted<XmlArchive>();
+}
+
+//-----------------------------------------------------------------------------
 // Smoke tests of STD types serialization (more detailed tests in "unit_tests/std_types_tests")
 //-----------------------------------------------------------------------------
 TEST(PugiXmlArchive, SerializeStdTypes)

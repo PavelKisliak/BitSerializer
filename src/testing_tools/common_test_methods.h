@@ -114,6 +114,147 @@ void TestSerializeType(BitSerializer::KeyValue<TKey, TValue, TArgs...>&& keyValu
 	GTestExpectEq(expected, value);
 }
 
+/**
+ * @brief Tests that `OmitIfNull` omits empty nullable fields on saving and loads them back.
+ *
+ * @tparam TArchive The archive type used for serialization.
+ */
+template <typename TArchive>
+void TestOmitIfNullRoundTrip()
+{
+	// Empty values are not saved. Loading into a filled object resets them.
+	{
+		TestClassWithNullableValues source[1];
+		typename TArchive::preferred_output_type outputArchive{};
+		BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+		TestClassWithNullableValues target[1];
+		target[0].optionalInt = 1;
+		target[0].sharedInt = std::make_shared<int>(2);
+		target[0].uniqueInt = std::make_unique<int>(3);
+		BitSerializer::LoadObject<TArchive>(target, outputArchive);
+
+		EXPECT_FALSE(target[0].optionalInt.has_value());
+		EXPECT_FALSE(target[0].sharedInt);
+		EXPECT_FALSE(target[0].uniqueInt);
+	}
+
+	// Non-empty values are saved and loaded
+	{
+		TestClassWithNullableValues source[1];
+		source[0].optionalInt = 42;
+		source[0].sharedInt = std::make_shared<int>(43);
+		source[0].uniqueInt = std::make_unique<int>(44);
+		typename TArchive::preferred_output_type outputArchive{};
+		BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+		TestClassWithNullableValues target[1];
+		BitSerializer::LoadObject<TArchive>(target, outputArchive);
+
+		ASSERT_TRUE(target[0].optionalInt.has_value());
+		EXPECT_EQ(42, target[0].optionalInt.value());
+		ASSERT_FALSE(!target[0].sharedInt);
+		EXPECT_EQ(43, *target[0].sharedInt);
+		ASSERT_FALSE(!target[0].uniqueInt);
+		EXPECT_EQ(44, *target[0].uniqueInt);
+	}
+}
+
+/**
+ * @brief Tests an empty, valid and invalid nullable value with a validator.
+ *
+ * An empty value is not validated.
+ * A valid value passes.
+ * An invalid value produces an error.
+ *
+ * @tparam TArchive   The archive type used for serialization.
+ * @tparam TValue     Type of the nullable value.
+ * @tparam TValidator Validator type.
+ * @param validator   Validator instance.
+ * @param validValue  Value accepted by the validator.
+ * @param invalidValue Value rejected by the validator.
+ */
+template <typename TArchive, typename TValue, typename TValidator>
+void TestOmitIfNullValidation(TValidator validator, const TValue& validValue, const TValue& invalidValue)
+{
+	using TEntity = TestClassWithNullableValidatedValue<TValue, TValidator>;
+
+	// An empty value is not validated
+	{
+		TEntity source[1] = { TEntity(validator) };
+		typename TArchive::preferred_output_type outputArchive{};
+		BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+		TEntity target[1] = { TEntity(validator) };
+		EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(target, outputArchive));
+		EXPECT_FALSE(target[0].value.has_value());
+	}
+
+	// A valid value passes
+	{
+		TEntity source[1] = { TEntity(validator) };
+		source[0].value = validValue;
+		typename TArchive::preferred_output_type outputArchive{};
+		BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+		TEntity target[1] = { TEntity(validator) };
+		EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(target, outputArchive));
+		ASSERT_TRUE(target[0].value.has_value());
+		EXPECT_EQ(validValue, target[0].value.value());
+	}
+
+	// An invalid value produces a validation error
+	{
+		TEntity source[1] = { TEntity(validator) };
+		source[0].value = invalidValue;
+		typename TArchive::preferred_output_type outputArchive{};
+		BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+		TEntity target[1] = { TEntity(validator) };
+		const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+			BitSerializer::LoadObject<TArchive>(target, outputArchive);
+		});
+		EXPECT_EQ(BitSerializer::SerializationErrorCode::FailedValidation, ex.GetErrorCode());
+		EXPECT_EQ(1U, ex.GetValidationErrors().size());
+	}
+}
+
+template <typename TArchive>
+void TestOmitIfNullWithNumberValidator()
+{
+	TestOmitIfNullValidation<TArchive>(BitSerializer::Validate::GreaterThan(10), 42, 5);
+}
+
+template <typename TArchive>
+void TestOmitIfNullWithStringValidator()
+{
+	TestOmitIfNullValidation<TArchive>(BitSerializer::Validate::Email(),
+		std::string("user@example.com"), std::string("not-an-email"));
+}
+
+/**
+ * @brief Tests that `std::optional` array elements are still saved as `null`.
+ *
+ * Array elements are never omitted.
+ *
+ * @tparam TArchive The archive type used for serialization.
+ */
+template <typename TArchive>
+void TestOptionalArrayElementsAreNotNullOmitted()
+{
+	const std::vector<std::optional<int>> source{ std::nullopt, 5 };
+	typename TArchive::preferred_output_type outputArchive{};
+	BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+	std::vector<std::optional<int>> target{ 1, 2, 3 };
+	BitSerializer::LoadObject<TArchive>(target, outputArchive);
+
+	ASSERT_EQ(2U, target.size());
+	EXPECT_FALSE(target[0].has_value());
+	ASSERT_TRUE(target[1].has_value());
+	EXPECT_EQ(5, *target[1]);
+}
+
 #if defined(__cpp_lib_memory_resource)
 /**
  * @brief Tests serialization and deserialization of containers using polymorphic allocators.

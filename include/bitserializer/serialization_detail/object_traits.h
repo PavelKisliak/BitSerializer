@@ -6,7 +6,10 @@
 #include <type_traits>
 #include <string>
 #include <optional>
+#include "bitserializer/key_value.h"
 #include "bitserializer/serialization_detail/archive_base.h"
+#include "bitserializer/serialization_detail/nullable_traits.h"
+#include "bitserializer/serialization_detail/validation_traits.h"
 
 namespace BitSerializer {
 
@@ -255,6 +258,9 @@ namespace BitSerializer {
 
 		/**
 		 * @brief Counts a value serialized under a key as a single field.
+		 *
+		 * The method also makes the visitor pass archive capability checks,
+		 * for example `can_serialize_value_with_key_v` for variant alternatives.
 		 */
 		template <typename TKey, typename T>
 		bool SerializeValue(TKey&&, T&) noexcept
@@ -273,6 +279,8 @@ namespace BitSerializer {
 			return true;
 		}
 
+		// The scope methods keep the low-level archive interface available
+		// for capability checks of nested object and array alternatives.
 		template <typename TKey>
 		ArchiveScope<TArchive::GetMode()> OpenObjectScope(TKey&&, size_t) noexcept {
 			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened{});
@@ -298,6 +306,29 @@ namespace BitSerializer {
 			return *this;
 		}
 
+		/**
+		 * @brief Counts a key-value pair as one field.
+		 *
+		 * An omitting wrapper contributes no field when its value is empty.
+		 */
+		template <class TKey, class TValue, class... TArgs>
+		FieldsCountVisitor& operator<<(KeyValue<TKey, TValue, TArgs...>&& keyValue) noexcept
+		{
+			return CountKeyValue(keyValue);
+		}
+
+		template <class TKey, class TValue, class... TArgs>
+		FieldsCountVisitor& operator<<(AttributeValue<TKey, TValue, TArgs...>&& attributeValue) noexcept
+		{
+			return CountKeyValue(attributeValue);
+		}
+
+		template <class TKey, class TValue, class... TArgs>
+		FieldsCountVisitor& operator<<(PropertyValue<TKey, TValue, TArgs...>&& propertyValue) noexcept
+		{
+			return CountKeyValue(propertyValue);
+		}
+
 		template <class TBase>
 		FieldsCountVisitor& operator<<(BaseObject<TBase>&& value) noexcept
 		{
@@ -306,6 +337,26 @@ namespace BitSerializer {
 		}
 
 	private:
+		template <class TKey, class TValue, class... TArgs>
+		FieldsCountVisitor& CountKeyValue(KeyValue<TKey, TValue, TArgs...>& keyValue) noexcept
+		{
+			constexpr bool isOmittedWhenEmpty = Detail::is_omit_if_null_v<std::remove_reference_t<TValue>>;
+			constexpr bool isPositionalFormat = TArchive::archive_type == ArchiveType::Csv;
+
+			// A positional format writes an empty cell for an empty nullable value.
+			if constexpr (isOmittedWhenEmpty && !isPositionalFormat)
+			{
+				if (!keyValue.GetValue().IsEmpty()) {
+					++mSize;
+				}
+			}
+			else
+			{
+				++mSize;
+			}
+			return *this;
+		}
+
 		size_t mSize = 0;
 		const TArchive& mArchive;
 	};
@@ -383,49 +434,6 @@ namespace BitSerializer {
 
 	template <typename T>
 	constexpr bool is_output_stream_v = is_output_stream<T>::value;
-
-	/**
-	 * @brief Checks whether a type implements a validator for the specified value type.
-	 */
-	template <typename TValidator, typename TValue>
-	struct is_validator
-	{
-	private:
-		template <typename T>
-		static std::enable_if_t<std::is_same_v<std::optional<std::string>,
-			decltype(std::declval<const T>()(std::declval<const TValue&>(), std::declval<bool>()))>, std::true_type> test(int);
-
-		template <typename>
-		static std::false_type test(...);
-
-	public:
-		using type = decltype(test<TValidator>(0));
-		enum { value = type::value };
-	};
-
-	template <typename TValidator, typename TValue>
-	constexpr bool is_validator_v = is_validator<TValidator, TValue>::value;
-
-	/**
-	 * @brief Checks whether a type implements a refiner for the specified value type.
-	 */
-	template <typename TRefiner, typename TValue>
-	struct is_refiner
-	{
-	private:
-		template <typename T>
-		static std::enable_if_t<std::is_same_v<void, decltype(std::declval<const T>()(std::declval<TValue&>(), std::declval<bool>()))>, std::true_type> test(int);
-
-		template <typename>
-		static std::false_type test(...);
-
-	public:
-		using type = decltype(test<TRefiner>(0));
-		enum { value = type::value };
-	};
-
-	template <typename TRefiner, typename TValue>
-	constexpr bool is_refiner_v = is_refiner<TRefiner, TValue>::value;
 
 	/**
 	 * @brief Maps an arithmetic type to its fixed-size counterpart (e.g., int -> int32_t).

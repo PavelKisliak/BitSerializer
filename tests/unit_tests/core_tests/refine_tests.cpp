@@ -3,6 +3,8 @@
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
 #include <gtest/gtest.h>
+#include <memory>
+#include <optional>
 #include "bitserializer/refine.h"
 #include "testing_tools/string_like_test_types.h"
 
@@ -175,6 +177,43 @@ TEST(RefineTrimWhitespace, ShouldIgnoreEmptyString)
 	EXPECT_EQ("", testValue);
 }
 
+TEST(RefineTrimWhitespace, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	constexpr auto trimWhitespace = Refine::TrimWhitespace();
+	std::optional<std::string> optionalValue = " test ";
+	auto sharedValue = std::make_shared<std::string>(" test ");
+	auto uniqueValue = std::make_unique<std::string>(" test ");
+
+	// Act
+	trimWhitespace(optionalValue, true);
+	trimWhitespace(sharedValue, true);
+	trimWhitespace(uniqueValue, true);
+
+	// Assert
+	ASSERT_TRUE(optionalValue.has_value());
+	EXPECT_EQ("test", *optionalValue);
+	EXPECT_EQ("test", *sharedValue);
+	EXPECT_EQ("test", *uniqueValue);
+}
+
+TEST(RefineTrimWhitespace, ShouldDoNothingForNullableWhenNotDeserialized)
+{
+	// Arrange
+	constexpr auto trimWhitespace = Refine::TrimWhitespace();
+	std::optional<std::string> optionalValue = " test ";
+	auto sharedValue = std::make_shared<std::string>(" test ");
+
+	// Act
+	trimWhitespace(optionalValue, false);
+	trimWhitespace(sharedValue, false);
+
+	// Assert
+	ASSERT_TRUE(optionalValue.has_value());
+	EXPECT_EQ(" test ", *optionalValue);
+	EXPECT_EQ(" test ", *sharedValue);
+}
+
 //-----------------------------------------------------------------------------
 // Tests for 'ToLowerCase' refiner
 //-----------------------------------------------------------------------------
@@ -230,6 +269,39 @@ TEST(RefineToLowerCase, ShouldIgnoreUnicodeCharaters)
 	EXPECT_EQ(U"hello world! ПРИВЕТ МИР!", testValue);
 }
 
+TEST(RefineToLowerCase, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	constexpr auto toLowerCase = Refine::ToLowerCase();
+	std::optional<std::string> optionalValue = " A B C ";
+	auto sharedValue = std::make_shared<std::string>(" A B C ");
+	auto uniqueValue = std::make_unique<std::string>(" A B C ");
+
+	// Act
+	toLowerCase(optionalValue, true);
+	toLowerCase(sharedValue, true);
+	toLowerCase(uniqueValue, true);
+
+	// Assert
+	ASSERT_TRUE(optionalValue.has_value());
+	EXPECT_EQ(" a b c ", *optionalValue);
+	EXPECT_EQ(" a b c ", *sharedValue);
+	EXPECT_EQ(" a b c ", *uniqueValue);
+}
+
+TEST(RefineToLowerCase, ShouldNotChangeEmptyOptionalWhenNotDeserialized)
+{
+	// Arrange
+	constexpr auto toLowerCase = Refine::ToLowerCase();
+	std::optional<std::string> optionalValue;
+
+	// Act
+	toLowerCase(optionalValue, false);
+
+	// Assert
+	EXPECT_FALSE(optionalValue.has_value());
+}
+
 //-----------------------------------------------------------------------------
 // Tests for 'ToUpperCase' refiner
 //-----------------------------------------------------------------------------
@@ -283,6 +355,26 @@ TEST(RefineToUpperCase, ShouldIgnoreUnicodeCharaters)
 
 	// Assert
 	EXPECT_EQ(U"HELLO WORLD! привет мир!", testValue);
+}
+
+TEST(RefineToUpperCase, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	constexpr auto toUpperCase = Refine::ToUpperCase();
+	std::optional<std::string> optionalValue = " a b c ";
+	auto sharedValue = std::make_shared<std::string>(" a b c ");
+	auto uniqueValue = std::make_unique<std::string>(" a b c ");
+
+	// Act
+	toUpperCase(optionalValue, true);
+	toUpperCase(sharedValue, true);
+	toUpperCase(uniqueValue, true);
+
+	// Assert
+	ASSERT_TRUE(optionalValue.has_value());
+	EXPECT_EQ(" A B C ", *optionalValue);
+	EXPECT_EQ(" A B C ", *sharedValue);
+	EXPECT_EQ(" A B C ", *uniqueValue);
 }
 
 //-----------------------------------------------------------------------------

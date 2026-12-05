@@ -43,22 +43,6 @@ static void SerializeArray(TArchive&, TestExtSerializableArray&) { }
 
 class TestNotSerializableClass { };
 
-class TestValidatorClass
-{
-public:
-	template <class TValue>
-	std::optional<std::string> operator() (const TValue&, const bool) const noexcept {
-		return std::nullopt;
-	}
-};
-
-class TestRefinerClass
-{
-public:
-	template <class TValue>
-	void operator() (const TValue&, const bool) const noexcept {}
-};
-
 //-----------------------------------------------------------------------------
 
 TEST(SerializationObjectTraits, ShouldCheckThatClassHasSerializeMethod) {
@@ -171,24 +155,6 @@ TEST(SerializationObjectTraits, ShouldCheckThatIsOutputStream) {
 	EXPECT_FALSE(testResult3);
 }
 
-TEST(SerializationObjectTraits, ShouldCheckThatIsValidator) {
-	const bool testResult1 = is_validator_v<TestValidatorClass, int>;
-	EXPECT_TRUE(testResult1);
-	const bool testResult2 = is_validator_v<TestRefinerClass, int>;
-	EXPECT_FALSE(testResult2);
-	const bool testResult3 = is_validator_v<TestNotSerializableClass, int>;
-	EXPECT_FALSE(testResult3);
-}
-
-TEST(SerializationObjectTraits, ShouldCheckThatIsRefiner) {
-	const bool testResult1 = is_refiner_v<TestRefinerClass, int>;
-	EXPECT_TRUE(testResult1);
-	const bool testResult2 = is_refiner_v<TestValidatorClass, int>;
-	EXPECT_FALSE(testResult2);
-	const bool testResult3 = is_refiner_v<TestNotSerializableClass, int>;
-	EXPECT_FALSE(testResult3);
-}
-
 //-----------------------------------------------------------------------------
 // Tests of map fields counter
 //-----------------------------------------------------------------------------
@@ -267,6 +233,36 @@ TEST(SerializationObjectTraits, ShouldCountObjectWithBaseSerializableClass) {
 	constexpr ArchiveTest archive;
 	FieldsCounterFixtureWithInheritance val;
 	EXPECT_EQ(3U, FieldsCountVisitor(archive).Count(val));
+}
+
+struct NullableFieldsCounterFixture
+{
+	int id = 0;
+	std::optional<int> optionalValue;
+	std::shared_ptr<int> sharedValue;
+	std::unique_ptr<int> uniqueValue;
+
+	template <class TArchive>
+	void Serialize(TArchive& archive)
+	{
+		archive << KeyValue("id", id);
+		archive << PropertyValue("optionalValue", OmitIfNull(optionalValue));
+		archive << KeyValue("sharedValue", OmitIfNull(sharedValue));
+		archive << KeyValue("uniqueValue", OmitIfNull(uniqueValue));
+	}
+};
+
+TEST(SerializationObjectTraits, ShouldNotCountEmptyOmitIfNullFields) {
+	constexpr ArchiveTest<true> binaryArchive;
+
+	NullableFieldsCounterFixture emptyValue;
+	EXPECT_EQ(1U, CountMapObjectFields(binaryArchive, emptyValue));
+
+	NullableFieldsCounterFixture filledValue;
+	filledValue.optionalValue = 1;
+	filledValue.sharedValue = std::make_shared<int>(2);
+	filledValue.uniqueValue = std::make_unique<int>(3);
+	EXPECT_EQ(4U, CountMapObjectFields(binaryArchive, filledValue));
 }
 
 //-----------------------------------------------------------------------------

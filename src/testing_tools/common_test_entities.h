@@ -6,10 +6,13 @@
 #include <charconv>
 #include <cstddef>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 #include <gtest/gtest.h>
 #include "auto_fixture.h"
 #include "gtest_asserts.h"
@@ -202,6 +205,143 @@ private:
 // Deduction guide for constructing `TestClassWithSubType` class
 template<class TValue, class... TKeyValueArgs>
 TestClassWithSubType(TValue, TKeyValueArgs...) -> TestClassWithSubType<TValue, TKeyValueArgs...>;
+
+
+/**
+ * @brief A test class with nullable fields.
+ *
+ * Saving omits an empty field wrapped with `OmitIfNull`.
+ */
+class TestClassWithNullableValues
+{
+public:
+	static void BuildFixture(TestClassWithNullableValues& fixture)
+	{
+		fixture.optionalInt = ::BuildFixture<int>();
+		fixture.sharedInt = std::make_shared<int>(::BuildFixture<int>());
+	}
+
+	void Assert(const TestClassWithNullableValues& rhs) const
+	{
+		EXPECT_EQ(id, rhs.id);
+		GTestExpectEq(optionalInt, rhs.optionalInt);
+		GTestExpectEq(sharedInt, rhs.sharedInt);
+		GTestExpectEq(uniqueInt, rhs.uniqueInt);
+	}
+
+	template <class TArchive>
+	void Serialize(TArchive& archive)
+	{
+		archive << BitSerializer::KeyValue("id", id);
+		archive << BitSerializer::PropertyValue("optionalInt", BitSerializer::OmitIfNull(optionalInt));
+		archive << BitSerializer::KeyValue("sharedInt", BitSerializer::OmitIfNull(sharedInt));
+		archive << BitSerializer::KeyValue("uniqueInt", BitSerializer::OmitIfNull(uniqueInt));
+	}
+
+	int id = 0;
+	std::optional<int> optionalInt;
+	std::shared_ptr<int> sharedInt;
+	std::unique_ptr<int> uniqueInt;
+};
+
+
+/**
+ * @brief A test class with a nullable value and a validator.
+ *
+ * @tparam TValue     Type of the nullable value.
+ * @tparam TValidator Validator type.
+ */
+template <typename TValue, typename TValidator>
+class TestClassWithNullableValidatedValue
+{
+public:
+	explicit TestClassWithNullableValidatedValue(TValidator validator)
+		: mValidator(std::move(validator))
+	{ }
+
+	template <class TArchive>
+	void Serialize(TArchive& archive)
+	{
+		archive << BitSerializer::KeyValue("value", BitSerializer::OmitIfNull(value), mValidator);
+	}
+
+	std::optional<TValue> value;
+
+private:
+	TValidator mValidator;
+};
+
+
+/**
+ * @brief A test class with nullable XML attributes and properties (XML archive only).
+ */
+class TestClassWithNullableXmlFields
+{
+public:
+	template <class TArchive>
+	void Serialize(TArchive& archive)
+	{
+		archive << BitSerializer::AttributeValue("attributeText", BitSerializer::OmitIfNull(attributeText));
+		archive << BitSerializer::PropertyValue("propertyText", BitSerializer::OmitIfNull(propertyText));
+		archive << BitSerializer::AttributeValue("attributeNumber", BitSerializer::OmitIfNull(attributeNumber));
+	}
+
+	std::optional<std::string> attributeText;
+	std::optional<std::string> propertyText;
+	std::shared_ptr<int> attributeNumber;
+};
+
+
+/**
+ * @brief A test class with a nullable string field wrapped with `OmitIfNull`.
+ */
+class TestClassWithNullableString
+{
+public:
+	template <class TArchive>
+	void Serialize(TArchive& archive)
+	{
+		archive << BitSerializer::KeyValue("text", BitSerializer::OmitIfNull(text));
+	}
+
+	std::optional<std::string> text;
+};
+
+
+/**
+ * @brief A test class with nullable nested values wrapped with `OmitIfNull`.
+ */
+class TestClassWithNullableNestedValues
+{
+public:
+	template <class TArchive>
+	void Serialize(TArchive& archive)
+	{
+		archive << BitSerializer::KeyValue("vector", BitSerializer::OmitIfNull(vector));
+		archive << BitSerializer::KeyValue("object", BitSerializer::OmitIfNull(object));
+	}
+
+	std::optional<std::vector<int>> vector;
+	std::optional<TestPointClass> object;
+};
+
+
+/**
+ * @brief A test class with plain nullable properties (without `OmitIfNull`).
+ */
+class TestClassWithNullableProperties
+{
+public:
+	template <class TArchive>
+	void Serialize(TArchive& archive)
+	{
+		archive << BitSerializer::PropertyValue("text", text);
+		archive << BitSerializer::PropertyValue("number", number);
+	}
+
+	std::optional<std::string> text;
+	std::optional<int> number;
+};
 
 
 /**
@@ -691,7 +831,7 @@ class TestClassWithAttributes : public std::tuple<Args...>
 public:
 	TestClassWithAttributes() = default;
 	TestClassWithAttributes(Args... args)
-		: std::tuple<Args...>(args...)
+		: std::tuple<Args...>(std::move(args)...)
 	{
 	}
 

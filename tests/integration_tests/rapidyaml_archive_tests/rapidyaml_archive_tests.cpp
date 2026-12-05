@@ -608,6 +608,44 @@ TEST(RapidYamlArchive, SerializeStdOptionalAsObjectMember)
 }
 
 //-----------------------------------------------------------------------------
+// Tests of nullable fields with `OmitIfNull`
+//-----------------------------------------------------------------------------
+TEST(RapidYamlArchive, SerializeOmitIfNullShouldSkipEmptyFields)
+{
+	// Empty values are omitted
+	TestClassWithNullableValues source[1];
+	const auto emptyOutput = BitSerializer::SaveObject<YamlArchive>(source);
+	EXPECT_EQ(std::string::npos, emptyOutput.find("optionalInt"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("sharedInt"));
+	EXPECT_EQ(std::string::npos, emptyOutput.find("uniqueInt"));
+
+	// Non-empty values are written
+	source[0].optionalInt = 7;
+	source[0].sharedInt = std::make_shared<int>(8);
+	source[0].uniqueInt = std::make_unique<int>(9);
+	const auto output = BitSerializer::SaveObject<YamlArchive>(source);
+	EXPECT_NE(std::string::npos, output.find("optionalInt"));
+	EXPECT_NE(std::string::npos, output.find("sharedInt"));
+	EXPECT_NE(std::string::npos, output.find("uniqueInt"));
+}
+
+TEST(RapidYamlArchive, SerializeNullableFieldsRoundTrip)
+{
+	TestOmitIfNullRoundTrip<YamlArchive>();
+}
+
+TEST(RapidYamlArchive, ValidateNullableFields)
+{
+	TestOmitIfNullWithNumberValidator<YamlArchive>();
+	TestOmitIfNullWithStringValidator<YamlArchive>();
+}
+
+TEST(RapidYamlArchive, ShouldNotOmitNullableArrayElements)
+{
+	TestOptionalArrayElementsAreNotNullOmitted<YamlArchive>();
+}
+
+//-----------------------------------------------------------------------------
 // Smoke tests of STD types serialization (more detailed tests in "unit_tests/std_types_tests")
 //-----------------------------------------------------------------------------
 TEST(RapidYamlArchive, SerializeStdTypes)

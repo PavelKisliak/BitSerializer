@@ -1,5 +1,17 @@
 # BitSerializer (History log)
 
+## Unreleased
+
+### New features
+- `OmitIfNull` wrapper for nullable fields (`std::optional`, `std::unique_ptr`, `std::shared_ptr`):
+    - An empty value is not written to key-value archives, so the key is omitted (CSV writes an empty cell to keep columns aligned).
+    - Applies to named fields (`KeyValue`, `AttributeValue`, `PropertyValue`), not to array elements.
+- Validators and refiners support nullable values (`std::optional`, `std::unique_ptr`, `std::shared_ptr`):
+    - A nullable value is unwrapped when loaded; an empty value is skipped.
+
+### Breaking changes
+- `PropertyValue` now resolves nullable values; a string-convertible nullable becomes an XML attribute instead of an element.
+
 ## 0.91 (20 Nov 2026)
 
 ### New features

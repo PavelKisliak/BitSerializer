@@ -1,6 +1,6 @@
 ---
 name: BitSerializer packaging
-description: Use when preparing or updating BitSerializer packages for vcpkg, Conan Center, or the Bazel Central Registry (BCR): release preflight, version and hash alignment, port/recipe/module changes, acceptance tests, and PR preparation. Trigger on vcpkg port, Conan recipe, BCR module, package release, x-add-version, conan create, source.json, presubmit.yml, packaging PR.
+description: Use when preparing a BitSerializer release or updating its packages for vcpkg, Conan Center, or the Bazel Central Registry (BCR): release notes (History.md), release preflight, version and hash alignment, port/recipe/module changes, acceptance tests, and PR preparation. Trigger on History.md, release notes, vcpkg port, Conan recipe, BCR module, package release, x-add-version, conan create, source.json, presubmit.yml, packaging PR.
 ---
 
 # BitSerializer packaging
@@ -9,7 +9,7 @@ Prepare package-manager releases for BitSerializer. The authoritative human-read
 
 ## Read first
 
-1. Read [`references/common.md`](references/common.md) for version alignment, hashes, branch rules and shared guardrails.
+1. Read [`references/common.md`](references/common.md) for version alignment, hashes, branch rules, the `History.md` release-note rules and shared guardrails.
 2. Read exactly one manager reference unless the task spans several:
    - vcpkg: [`references/vcpkg.md`](references/vcpkg.md)
    - Conan Center: [`references/conan.md`](references/conan.md)

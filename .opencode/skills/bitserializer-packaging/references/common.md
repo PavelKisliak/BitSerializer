@@ -14,6 +14,17 @@ The release is defined by the git tag and by `CMakeLists.txt`:
 
 Never bump package metadata before the tag and release assets exist. If the tag is wrong, fix the release first; package PRs cannot repair an immutable release tag.
 
+## Release notes and History.md
+
+The release entry in `History.md` is written before tagging and becomes the source for the GitHub release description.
+
+- Keep one logical change per bullet and do not repeat the same change in several sections; there is no `Highlights` section, and a short summary belongs in the GitHub release text instead.
+- Keep a bullet at or below 150 characters of rendered text for entries from 0.90 onward. Count the rendered text, not the raw Markdown: a link counts by its label.
+- Do not rewrite historical entries only to meet the limit.
+- Use the section layout `New features`, `Changes`, `Breaking changes`, `Deprecations`, `Bug fixes`, `Build and packaging`.
+- Keep heading levels consistent: release headings at the same level, sections one level below the release they belong to.
+- Describe library changes only. Package-manager PR states and internal process notes do not belong in the history file.
+
 ## Local linting and hooks
 
 Package-manager repositories change their lint rules frequently. Prefer the current official tooling over an old local hook installation.

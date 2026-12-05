@@ -3,7 +3,9 @@
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 #include "bitserializer/validate.h"
 #include "testing_tools/string_like_test_types.h"
@@ -11,6 +13,29 @@
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
 using namespace BitSerializer;
+
+namespace
+{
+	struct ThrowingComparable
+	{
+		int Value;
+	};
+
+	bool operator<(const ThrowingComparable&, const ThrowingComparable&)
+	{
+		throw std::runtime_error("Comparison failed");
+	}
+
+	struct ThrowingGreaterComparable
+	{
+		int Value;
+	};
+
+	bool operator>(const ThrowingGreaterComparable&, const ThrowingGreaterComparable&)
+	{
+		throw std::runtime_error("Comparison failed");
+	}
+}
 
 //-----------------------------------------------------------------------------
 // Tests for 'Required' validator
@@ -89,6 +114,66 @@ TEST(ValidatorGreaterThan, ShouldPassWhenValueIsGreater)
 
 	// Assert
 	EXPECT_FALSE(result.has_value());
+}
+
+TEST(ValidatorGreaterThan, ShouldNotTruncateMixedTypeValue)
+{
+	// Arrange
+	const auto validator = Validate::GreaterThan(10);
+
+	// Act
+	const auto errorResult = validator(9.5, true);
+
+	// Assert
+	EXPECT_FALSE(validator(10.5, true).has_value());
+	EXPECT_FALSE(validator(std::optional<double>(10.5), true).has_value());
+	EXPECT_FALSE(validator(std::make_shared<float>(10.5f), true).has_value());
+
+	ASSERT_TRUE(errorResult.has_value());
+	EXPECT_EQ("Value must be greater than 10", errorResult.value());
+}
+
+TEST(ValidatorGreaterThan, ShouldCompareMixedChronoDurationsWithoutTruncation)
+{
+	// Arrange
+	const auto validator = Validate::GreaterThan(std::chrono::seconds(1));
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::chrono::milliseconds(1500), true).has_value());
+	EXPECT_TRUE(validator(std::chrono::milliseconds(500), true).has_value());
+}
+
+TEST(ValidatorGreaterThan, ShouldCompareMixedSignednessWithoutWraparound)
+{
+	// Arrange
+	const auto negativeThreshold = Validate::GreaterThan(-1);
+	const auto positiveThreshold = Validate::GreaterThan(0u);
+
+	// Act / Assert
+	EXPECT_FALSE(negativeThreshold(0u, true).has_value());
+	EXPECT_FALSE(negativeThreshold(std::numeric_limits<unsigned>::max(), true).has_value());
+
+	EXPECT_TRUE(positiveThreshold(-1, true).has_value());
+	EXPECT_FALSE(positiveThreshold(1, true).has_value());
+}
+
+TEST(ValidatorGreaterThan, ShouldSupportNonArithmeticTypes)
+{
+	// Arrange
+	const auto validator = Validate::GreaterThan(std::string("b"));
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string("c"), true).has_value());
+	EXPECT_TRUE(validator(std::string("a"), true).has_value());
+}
+
+TEST(ValidatorGreaterThan, ShouldRejectNaN)
+{
+	// Arrange
+	const auto validator = Validate::GreaterThan(1.0);
+
+	// Act / Assert
+	EXPECT_TRUE(validator(std::numeric_limits<double>::quiet_NaN(), true).has_value());
 }
 
 TEST(ValidatorGreaterThan, ShouldReturnErrorWhenValueIsEqual)
@@ -171,6 +256,25 @@ TEST(ValidatorGreaterThanOrEqual, ShouldPassWhenValueIsEqual)
 	EXPECT_FALSE(result.has_value());
 }
 
+TEST(ValidatorGreaterThanOrEqual, ShouldCompareMixedSignednessWithoutWraparound)
+{
+	// Arrange
+	const auto validator = Validate::GreaterThanOrEqual(-1);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(0u, true).has_value());
+	EXPECT_FALSE(validator(std::numeric_limits<unsigned>::max(), true).has_value());
+}
+
+TEST(ValidatorGreaterThanOrEqual, ShouldRejectNaN)
+{
+	// Arrange
+	const auto validator = Validate::GreaterThanOrEqual(1.0);
+
+	// Act / Assert
+	EXPECT_TRUE(validator(std::numeric_limits<double>::quiet_NaN(), true).has_value());
+}
+
 TEST(ValidatorGreaterThanOrEqual, ShouldReturnErrorWhenValueIsLess)
 {
 	// Arrange
@@ -222,6 +326,25 @@ TEST(ValidatorLessThan, ShouldPassWhenValueIsLess)
 
 	// Assert
 	EXPECT_FALSE(result.has_value());
+}
+
+TEST(ValidatorLessThan, ShouldCompareMixedSignednessWithoutWraparound)
+{
+	// Arrange
+	const auto validator = Validate::LessThan(-1);
+
+	// Act / Assert
+	EXPECT_TRUE(validator(0u, true).has_value());
+	EXPECT_TRUE(validator(std::numeric_limits<unsigned>::max(), true).has_value());
+}
+
+TEST(ValidatorLessThan, ShouldRejectNaN)
+{
+	// Arrange
+	const auto validator = Validate::LessThan(1.0);
+
+	// Act / Assert
+	EXPECT_TRUE(validator(std::numeric_limits<double>::quiet_NaN(), true).has_value());
 }
 
 TEST(ValidatorLessThan, ShouldReturnErrorWhenValueIsEqual)
@@ -287,6 +410,50 @@ TEST(ValidatorLessThanOrEqual, ShouldPassWhenValueIsEqual)
 
 	// Assert
 	EXPECT_FALSE(result.has_value());
+}
+
+TEST(ValidatorLessThanOrEqual, ShouldNotTruncateMixedTypeValue)
+{
+	// Arrange
+	const auto validator = Validate::LessThanOrEqual(10);
+
+	// Act
+	const auto errorResult = validator(10.5, true);
+
+	// Assert
+	EXPECT_FALSE(validator(9.5, true).has_value());
+
+	ASSERT_TRUE(errorResult.has_value());
+	EXPECT_EQ("Value must be less than or equal to 10", errorResult.value());
+}
+
+TEST(ValidatorLessThanOrEqual, ShouldCompareMixedChronoDurationsWithoutTruncation)
+{
+	// Arrange
+	const auto validator = Validate::LessThanOrEqual(std::chrono::seconds(1));
+
+	// Act / Assert
+	EXPECT_TRUE(validator(std::chrono::milliseconds(1500), true).has_value());
+	EXPECT_FALSE(validator(std::chrono::milliseconds(500), true).has_value());
+}
+
+TEST(ValidatorLessThanOrEqual, ShouldCompareMixedSignednessWithoutWraparound)
+{
+	// Arrange
+	const auto validator = Validate::LessThanOrEqual(-1);
+
+	// Act / Assert
+	EXPECT_TRUE(validator(0u, true).has_value());
+	EXPECT_TRUE(validator(std::numeric_limits<unsigned>::max(), true).has_value());
+}
+
+TEST(ValidatorLessThanOrEqual, ShouldRejectNaN)
+{
+	// Arrange
+	const auto validator = Validate::LessThanOrEqual(1.0);
+
+	// Act / Assert
+	EXPECT_TRUE(validator(std::numeric_limits<double>::quiet_NaN(), true).has_value());
 }
 
 TEST(ValidatorLessThanOrEqual, ShouldReturnErrorWhenValueIsGreater)
@@ -355,6 +522,40 @@ TEST(ValidatorRange, ShouldNotReturnErrorIfValueIsInRangeLoaded)
 
 	// Assert
 	EXPECT_FALSE(result.has_value());
+}
+
+TEST(ValidatorRange, ShouldNotTruncateMixedTypeValue)
+{
+	// Arrange
+	const auto validator = Validate::Range(1, 2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(1.5f, true).has_value());
+	EXPECT_TRUE(validator(2.5f, true).has_value());
+}
+
+TEST(ValidatorRange, ShouldCompareMixedChronoDurationsWithoutTruncation)
+{
+	// Arrange
+	const auto validator = Validate::Range(std::chrono::seconds(1), std::chrono::seconds(2));
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::chrono::milliseconds(1500), true).has_value());
+	EXPECT_TRUE(validator(std::chrono::milliseconds(2500), true).has_value());
+}
+
+TEST(ValidatorRange, ShouldCompareMixedSignednessWithoutWraparound)
+{
+	// Arrange
+	const auto signedRange = Validate::Range(-1, 10);
+	const auto unsignedRange = Validate::Range(0u, 10u);
+
+	// Act / Assert
+	EXPECT_FALSE(signedRange(0u, true).has_value());
+	EXPECT_TRUE(signedRange(std::numeric_limits<unsigned>::max(), true).has_value());
+
+	EXPECT_TRUE(unsignedRange(-1, true).has_value());
+	EXPECT_FALSE(unsignedRange(1, true).has_value());
 }
 
 TEST(ValidatorRange, ShouldReturnErrorIfValueIsLessThanMin)
@@ -534,6 +735,68 @@ TEST(ValidatorMultipleOf, ShouldSupportMixedTypes)
 	const auto negative = Validate::MultipleOf(-2);
 	EXPECT_FALSE(negative(4u, true).has_value());
 	EXPECT_TRUE(negative(5u, true).has_value());
+}
+
+TEST(ValidatorMultipleOf, ShouldValidateMixedSignednessCorrectly)
+{
+	// Arrange
+	const auto unsignedDivisor = Validate::MultipleOf(3u);
+	const auto signedDivisor = Validate::MultipleOf(3);
+	const auto negativeDivisor = Validate::MultipleOf(-3);
+
+	// Act / Assert
+	EXPECT_FALSE(unsignedDivisor(-3, true).has_value());
+	EXPECT_TRUE(unsignedDivisor(-4, true).has_value());
+
+	EXPECT_FALSE(signedDivisor(std::numeric_limits<unsigned>::max(), true).has_value());
+	EXPECT_TRUE(signedDivisor(4u, true).has_value());
+
+	EXPECT_FALSE(negativeDivisor(6u, true).has_value());
+	EXPECT_TRUE(negativeDivisor(5u, true).has_value());
+}
+
+TEST(ValidatorMultipleOf, ShouldHandleExtremeIntegralValues)
+{
+	// Arrange
+	const auto intMin = std::numeric_limits<int>::min();
+	const auto int64Min = std::numeric_limits<long long>::min();
+
+	const auto minDivisor = Validate::MultipleOf(intMin);
+	const auto int64MinDivisor = Validate::MultipleOf(int64Min);
+	const auto two = Validate::MultipleOf(2);
+	const auto three = Validate::MultipleOf(3);
+
+	// Act / Assert
+	EXPECT_FALSE(minDivisor(intMin, true).has_value());
+	EXPECT_FALSE(minDivisor(0, true).has_value());
+	EXPECT_TRUE(minDivisor(intMin + 1, true).has_value());
+
+	EXPECT_FALSE(int64MinDivisor(int64Min, true).has_value());
+	EXPECT_FALSE(int64MinDivisor(0, true).has_value());
+	EXPECT_TRUE(int64MinDivisor(int64Min + 1, true).has_value());
+
+	EXPECT_FALSE(two(intMin, true).has_value());
+	EXPECT_FALSE(two(int64Min, true).has_value());
+
+	EXPECT_TRUE(three(intMin, true).has_value());
+	EXPECT_TRUE(three(int64Min, true).has_value());
+}
+
+TEST(ValidatorMultipleOf, ShouldNotTruncateFloatingPointValueWithIntegerDivisor)
+{
+	// Arrange
+	const auto validator = Validate::MultipleOf(5);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(10.0, true).has_value());
+	EXPECT_FALSE(validator(std::optional<double>(10.0), true).has_value());
+	EXPECT_TRUE(validator(10.5, true).has_value());
+	EXPECT_TRUE(validator(std::optional<double>(10.5), true).has_value());
+	EXPECT_TRUE(validator(std::make_shared<float>(10.5f), true).has_value());
+
+	const auto negative = Validate::MultipleOf(-5);
+	EXPECT_FALSE(negative(-10.0, true).has_value());
+	EXPECT_TRUE(negative(10.5, true).has_value());
 }
 
 TEST(ValidatorMultipleOf, ShouldSupportOptionalAndSmartPointers)
@@ -1094,6 +1357,29 @@ TEST(ValidatorUuid, ShouldSupportOptionalString)
 	EXPECT_FALSE(validator(std::optional<std::string>(), false).has_value());
 	EXPECT_FALSE(validator(std::optional<std::string>("550e8400-e29b-41d4-a716-446655440000"), true).has_value());
 	EXPECT_TRUE(validator(std::optional<std::string>("550e8400-e29b-41d4-a716"), true).has_value());
+}
+
+//-----------------------------------------------------------------------------
+// Tests for safe comparisons
+//-----------------------------------------------------------------------------
+TEST(ValidatorSafeComparison, ShouldPropagateExceptionFromCustomComparison)
+{
+	// Arrange
+	const ThrowingComparable lhs{ 1 };
+	const ThrowingComparable rhs{ 2 };
+
+	// Act / Assert
+	EXPECT_THROW(static_cast<void>(Validate::Detail::SafeLess(lhs, rhs)), std::runtime_error);
+}
+
+TEST(ValidatorSafeComparison, ShouldPropagateExceptionFromCustomGreaterComparison)
+{
+	// Arrange
+	const ThrowingGreaterComparable lhs{ 2 };
+	const ThrowingGreaterComparable rhs{ 1 };
+
+	// Act / Assert
+	EXPECT_THROW(static_cast<void>(Validate::Detail::SafeGreater(lhs, rhs)), std::runtime_error);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

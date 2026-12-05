@@ -1670,7 +1670,10 @@ All validators are declared in the `BitSerializer::Validate` namespace (except `
 | `Uuid(errorMessage = nullptr)` | Validates UUID format according to RFC 4122/RFC 9562 |
 
 > [!NOTE]
-> Comparison validators (`GreaterThan`, `LessThan`, etc.) support any type that implements the corresponding comparison operators, including `std::chrono` time points and durations.
+> Comparison validators (`GreaterThan`, `LessThan`, etc.) support any type that implements the corresponding comparison operators, including `std::chrono` time points and durations. Mixed-type arithmetic operands are compared without truncation or signed/unsigned wraparound; non-arithmetic types use their normal comparison operators.
+
+> [!NOTE]
+> `MultipleOf` evaluates mixed integral and floating-point values in their common arithmetic type, and mixed-signedness integral values are checked without signed/unsigned conversion, so a floating-point value is not truncated to an integer divisor.
 
 > [!NOTE]
 > Built-in validators also accept nullable values (`std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>`). The value is validated only when it is present; an empty value passes all validators except `Required()`.

@@ -50,16 +50,97 @@ namespace BitSerializer::Validate
 	namespace Detail
 	{
 		/**
+		 * @brief Compares two values without signed/unsigned conversion surprises.
+		 *
+		 * For integral types, mixed signedness is handled explicitly instead of
+		 * relying on the usual arithmetic conversions. Other types fall back to
+		 * their normal comparison operators.
+		 */
+		template <typename T, typename U>
+		[[nodiscard]] constexpr bool SafeLess(const T& lhs, const U& rhs)
+			noexcept(std::is_arithmetic_v<T> && std::is_arithmetic_v<U>)
+		{
+			if constexpr (std::is_integral_v<T> && std::is_integral_v<U>)
+			{
+				if constexpr (std::is_same_v<T, bool> && std::is_same_v<U, bool>) {
+					return static_cast<int>(lhs) < static_cast<int>(rhs);
+				}
+				else if constexpr (std::is_same_v<T, bool>) {
+					return SafeLess(static_cast<int>(lhs), rhs);
+				}
+				else if constexpr (std::is_same_v<U, bool>) {
+					return SafeLess(lhs, static_cast<int>(rhs));
+				}
+				else if constexpr (std::is_signed_v<T> == std::is_signed_v<U>)
+				{
+					using TCommon = std::common_type_t<T, U>;
+					return static_cast<TCommon>(lhs) < static_cast<TCommon>(rhs);
+				}
+				else if constexpr (std::is_signed_v<T>)
+				{
+					// T is signed and U is unsigned.
+					return lhs < 0 || static_cast<std::make_unsigned_t<T>>(lhs) < rhs;
+				}
+				else
+				{
+					// T is unsigned and U is signed.
+					return rhs >= 0 && lhs < static_cast<std::make_unsigned_t<U>>(rhs);
+				}
+			}
+			else
+			{
+				return lhs < rhs;
+			}
+		}
+
+		template <typename T, typename U>
+		[[nodiscard]] constexpr bool SafeGreater(const T& lhs, const U& rhs)
+			noexcept(std::is_arithmetic_v<T> && std::is_arithmetic_v<U>)
+		{
+			if constexpr (std::is_integral_v<T> && std::is_integral_v<U>) {
+				return SafeLess(rhs, lhs); // NOLINT(readability-suspicious-call-argument)
+			}
+			else {
+				return lhs > rhs;
+			}
+		}
+
+		template <typename T, typename U>
+		[[nodiscard]] constexpr bool SafeGreaterEqual(const T& lhs, const U& rhs)
+			noexcept(std::is_arithmetic_v<T> && std::is_arithmetic_v<U>)
+		{
+			if constexpr (std::is_integral_v<T> && std::is_integral_v<U>) {
+				return !SafeLess(lhs, rhs);
+			}
+			else {
+				return lhs >= rhs;
+			}
+		}
+
+		template <typename T, typename U>
+		[[nodiscard]] constexpr bool SafeLessEqual(const T& lhs, const U& rhs)
+			noexcept(std::is_arithmetic_v<T> && std::is_arithmetic_v<U>)
+		{
+			if constexpr (std::is_integral_v<T> && std::is_integral_v<U>) {
+				return !SafeLess(rhs, lhs); // NOLINT(readability-suspicious-call-argument)
+			}
+			else {
+				return lhs <= rhs;
+			}
+		}
+
+		/**
 		 * @brief Compares a value with a threshold of type `T`.
 		 *
-		 * The value is converted to the threshold type before comparison.
+		 * Mixed-type arithmetic values are compared without truncation or
+		 * signed/unsigned wraparound.
 		 */
 		template <typename T, template <typename> class TCompareOp>
 		class Compare
 		{
 		public:
-			Compare(T threshold, const char* errorMessage = nullptr) noexcept
-				: mThreshold(threshold)
+			Compare(T threshold, const char* errorMessage = nullptr) noexcept(std::is_nothrow_move_constructible_v<T>)
+				: mThreshold(std::move(threshold))
 				, mErrorMessage(errorMessage)
 			{ }
 
@@ -73,8 +154,25 @@ namespace BitSerializer::Validate
 				}
 
 				const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
-				TCompareOp<T> comp;
-				if (!comp(actual, mThreshold)) {
+				bool isPassed;
+				if constexpr (std::is_same_v<TCompareOp<T>, std::greater<T>>) {
+					isPassed = SafeGreater(actual, mThreshold);
+				}
+				else if constexpr (std::is_same_v<TCompareOp<T>, std::greater_equal<T>>) {
+					isPassed = SafeGreaterEqual(actual, mThreshold);
+				}
+				else if constexpr (std::is_same_v<TCompareOp<T>, std::less<T>>) {
+					isPassed = SafeLess(actual, mThreshold);
+				}
+				else if constexpr (std::is_same_v<TCompareOp<T>, std::less_equal<T>>) {
+					isPassed = SafeLessEqual(actual, mThreshold);
+				}
+				else {
+					TCompareOp<void> comp;
+					isPassed = comp(actual, mThreshold);
+				}
+
+				if (!isPassed) {
 					return mErrorMessage ? mErrorMessage : GenerateDefaultMessage();
 				}
 				return std::nullopt;
@@ -101,6 +199,77 @@ namespace BitSerializer::Validate
 			T mThreshold;
 			const char* mErrorMessage;
 		};
+
+		/**
+		 * @brief Selects the arithmetic type for `MultipleOf` checks.
+		 *
+		 * Uses `std::common_type_t` when both operands are arithmetic and their
+		 * combination does not change signedness; otherwise falls back to the divisor type
+		 * to select the integral branch. Mixed-signedness integral values are handled
+		 * separately by `IsMultipleOf`.
+		 */
+		template <typename T, typename TActual,
+			bool = std::is_arithmetic_v<T> && std::is_arithmetic_v<TActual> &&
+				(std::is_floating_point_v<T> || std::is_floating_point_v<TActual> ||
+					std::is_signed_v<T> == std::is_signed_v<TActual>)>
+		struct MultipleOfArithmeticType
+		{
+			using type = T;
+		};
+
+		template <typename T, typename TActual>
+		struct MultipleOfArithmeticType<T, TActual, true>
+		{
+			using type = std::common_type_t<T, TActual>;
+		};
+
+		/**
+		 * @brief Resolves the unsigned counterpart of an integral type.
+		 *
+		 * `bool` is promoted to `unsigned int` because `std::make_unsigned_t` does
+		 * not support it.
+		 */
+		template <typename T, bool = std::is_same_v<T, bool>>
+		struct MakeUnsigned
+		{
+			using type = std::make_unsigned_t<T>;
+		};
+
+		template <typename T>
+		struct MakeUnsigned<T, true>
+		{
+			using type = unsigned int;
+		};
+
+		template <typename TUnsigned, typename T>
+		[[nodiscard]] constexpr TUnsigned Magnitude(const T& value) noexcept
+		{
+			static_assert(std::is_integral_v<T>, "Magnitude supports only integral types");
+			if constexpr (std::is_signed_v<T>) {
+				return value < 0
+					? TUnsigned{ 0 } - static_cast<TUnsigned>(value)
+					: static_cast<TUnsigned>(value);
+			}
+			else {
+				return static_cast<TUnsigned>(value);
+			}
+		}
+
+		/**
+		 * @brief Checks divisibility of two integral values without signed/unsigned conversion.
+		 */
+		template <typename T, typename U>
+		[[nodiscard]] constexpr bool IsMultipleOf(const T& value, const U& divisor) noexcept
+		{
+			static_assert(std::is_integral_v<T> && std::is_integral_v<U>,
+				"IsMultipleOf supports only integral types");
+
+			using TValueUnsigned = typename MakeUnsigned<T>::type;
+			using TDivisorUnsigned = typename MakeUnsigned<U>::type;
+			using TUnsigned = std::common_type_t<TValueUnsigned, TDivisorUnsigned>;
+
+			return Magnitude<TUnsigned>(value) % Magnitude<TUnsigned>(divisor) == TUnsigned{ 0 };
+		}
 	}
 
 	/// Validates that the value is strictly greater than the specified threshold.
@@ -108,8 +277,8 @@ namespace BitSerializer::Validate
 	class GreaterThan : public Detail::Compare<T, std::greater>
 	{
 	public:
-		GreaterThan(T threshold, const char* errorMessage = nullptr) noexcept
-			: Detail::Compare<T, std::greater>(threshold, errorMessage)
+		GreaterThan(T threshold, const char* errorMessage = nullptr) noexcept(std::is_nothrow_move_constructible_v<T>)
+			: Detail::Compare<T, std::greater>(std::move(threshold), errorMessage)
 		{ }
 	};
 
@@ -118,8 +287,8 @@ namespace BitSerializer::Validate
 	class GreaterThanOrEqual : public Detail::Compare<T, std::greater_equal>
 	{
 	public:
-		GreaterThanOrEqual(T threshold, const char* errorMessage = nullptr) noexcept
-			: Detail::Compare<T, std::greater_equal>(threshold, errorMessage)
+		GreaterThanOrEqual(T threshold, const char* errorMessage = nullptr) noexcept(std::is_nothrow_move_constructible_v<T>)
+			: Detail::Compare<T, std::greater_equal>(std::move(threshold), errorMessage)
 		{ }
 	};
 
@@ -128,8 +297,8 @@ namespace BitSerializer::Validate
 	class LessThan : public Detail::Compare<T, std::less>
 	{
 	public:
-		LessThan(T threshold, const char* errorMessage = nullptr) noexcept
-			: Detail::Compare<T, std::less>(threshold, errorMessage)
+		LessThan(T threshold, const char* errorMessage = nullptr) noexcept(std::is_nothrow_move_constructible_v<T>)
+			: Detail::Compare<T, std::less>(std::move(threshold), errorMessage)
 		{ }
 	};
 
@@ -138,8 +307,8 @@ namespace BitSerializer::Validate
 	class LessThanOrEqual : public Detail::Compare<T, std::less_equal>
 	{
 	public:
-		LessThanOrEqual(T threshold, const char* errorMessage = nullptr) noexcept
-			: Detail::Compare<T, std::less_equal>(threshold, errorMessage)
+		LessThanOrEqual(T threshold, const char* errorMessage = nullptr) noexcept(std::is_nothrow_move_constructible_v<T>)
+			: Detail::Compare<T, std::less_equal>(std::move(threshold), errorMessage)
 		{ }
 	};
 
@@ -168,7 +337,7 @@ namespace BitSerializer::Validate
 			}
 
 			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
-			if (actual < mMin || actual > mMax)
+			if (Detail::SafeLess(actual, mMin) || Detail::SafeGreater(actual, mMax))
 			{
 				if (mErrorMessage) {
 					return mErrorMessage;
@@ -190,7 +359,8 @@ namespace BitSerializer::Validate
 	 *
 	 * For floating-point types, uses epsilon-based comparison to handle precision issues.
 	 * Negative divisors are supported.
-	 * The value is converted to the divisor type before checking.
+	 * Mixed integral/floating-point values are evaluated in their common arithmetic
+	 * type; mixed-signedness integral values are checked without signed/unsigned conversion.
 	 *
 	 * @throws std::invalid_argument If the divisor is zero or too small.
 	 */
@@ -225,20 +395,33 @@ namespace BitSerializer::Validate
 			}
 
 			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
-			const T actualValue = static_cast<T>(actual);
+			using TActual = std::remove_cv_t<std::remove_reference_t<decltype(actual)>>;
+			using TArithmetic = typename Detail::MultipleOfArithmeticType<T, TActual>::type;
 
-			if constexpr (std::is_integral_v<T>)
+			if constexpr (std::is_integral_v<TArithmetic>)
 			{
-				if (actualValue % mDivisor == T{ 0 }) {
-					return std::nullopt;
+				if constexpr (std::is_integral_v<TActual>)
+				{
+					if (Detail::IsMultipleOf(actual, mDivisor)) {
+						return std::nullopt;
+					}
+				}
+				else
+				{
+					const TArithmetic actualValue = static_cast<TArithmetic>(actual);
+					if (actualValue % mDivisor == TArithmetic{ 0 }) {
+						return std::nullopt;
+					}
 				}
 			}
-			else if constexpr (std::is_floating_point_v<T>)
+			else if constexpr (std::is_floating_point_v<TArithmetic>)
 			{
 				// For floating-point types - epsilon-based comparison
-				const T remainder = std::fmod(std::abs(actualValue), mDivisor);
-				const T epsilon = std::numeric_limits<T>::epsilon() * std::abs(actualValue);
-				if (remainder <= epsilon || std::abs(mDivisor - remainder) <= epsilon) {
+				const TArithmetic actualValue = static_cast<TArithmetic>(actual);
+				const TArithmetic divisor = static_cast<TArithmetic>(mDivisor);
+				const TArithmetic remainder = std::fmod(std::abs(actualValue), divisor);
+				const TArithmetic epsilon = std::numeric_limits<TArithmetic>::epsilon() * std::abs(actualValue);
+				if (remainder <= epsilon || std::abs(divisor - remainder) <= epsilon) {
 					return std::nullopt;
 				}
 			}

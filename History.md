@@ -11,6 +11,14 @@
 
 ### Breaking changes
 - `PropertyValue` now resolves nullable values; a string-convertible nullable becomes an XML attribute instead of an element.
+- Comparison validators no longer convert the value to the threshold type; mixed-type operands are compared without truncation or wraparound:
+    - `GreaterThan(10)` now accepts `10.5` (in 0.91 it was truncated to `10` and rejected).
+    - `LessThanOrEqual(10)` now rejects `10.5` (in 0.91 it was truncated to `10` and accepted).
+    - Mixed-signedness integral operands are compared without unsigned wraparound (`GreaterThan(-1)` now accepts `UINT_MAX`).
+    - `Range` uses the same mixed-sign rules (e.g. `Range(-1, 10)` accepts `0u`).
+- `MultipleOf` evaluates mixed integral/floating-point values in their common arithmetic type, without truncating them:
+    - `MultipleOf(5)` now rejects `10.5` (in 0.91 it was truncated to `10` and accepted).
+    - `MultipleOf(3u)` now accepts `-3` and `MultipleOf(3)` accepts `UINT_MAX` (in 0.91 both failed).
 
 ## 0.91 (20 Nov 2026)
 

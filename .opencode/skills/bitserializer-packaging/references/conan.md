@@ -83,9 +83,11 @@ self.requires("fast_float/<fast-float-version>", transitive_headers=True)
 
 The CCI recipe exposes `FastFloat::fast_float`, which is exactly what the upstream CMake probe expects.
 
-When `with_fast_float=False`, pass `CMAKE_DISABLE_FIND_PACKAGE_FastFloat=ON` to the CMake toolchain so an unrelated FastFloat package cannot change the build.
+When `with_fast_float=False`, pass `CMAKE_DISABLE_FIND_PACKAGE_FastFloat=ON` to the CMake toolchain so an unrelated FastFloat package cannot change the build. Disable the probe only when `with_rapidyaml` is off: c4core, pulled in by rapidyaml, has its own `with_fast_float` option that defaults to `True` and requires `fast_float`, and the generated c4core CMake config then fails on `find_dependency(FastFloat)` while the probe is disabled. Conan keeps the c4core default from rapidyaml's requirement, so passing `options={"with_fast_float": False}` on the direct c4core requirement does not change it.
 
-Because `with_fast_float` changes usage requirements (compile definition and dependency) even for a header-only package, do not let a header-only package ID collapse two different FastFloat configurations into one package. Either keep the option in the package ID for header-only packages or make the dependency unconditional. Prefer keeping the option and handling `package_id` explicitly.
+`self.options.get_safe()` returns an option object, not a boolean: test it with `if not self.options.get_safe("with_fast_float"):`, not `is False`.
+
+`with_fast_float` changes usage requirements (compile definition and dependency), but a header-only package contains the same headers for both values. `package_info()` adds the requirement and the define from the consumer's option, so use a plain `self.info.clear()` in `package_id()` for header-only packages: both values then share one package ID and binary, which is what ConanCenter CI builds. Keeping `with_fast_float` in the package ID gives identical content separate IDs and leaves non-default values without a binary. Compiled configurations keep the options in the package ID.
 
 ### RapidYAML
 

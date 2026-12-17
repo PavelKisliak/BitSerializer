@@ -122,8 +122,9 @@ struct User
     std::u16string Name;
     std::chrono::system_clock::time_point Birthday;
     std::string Email;
-    // Optional fields (maybe absent or `null` in the source JSON)
-    std::optional<std::string> PhoneNumber;
+    // Regular field (no `std::optional`): an absent or `null` key keeps the default value
+    std::string PhoneNumber;
+    // Optional field: an absent or `null` value is preserved and skipped when saving
     std::optional<std::u32string> NickName;
     std::string Language;
 
@@ -136,7 +137,7 @@ struct User
         archive << KeyValue("Name", Name, Required(), Validate::MaxSize(32));
         archive << KeyValue("Email", Email, Required(), Refine::TrimWhitespace(), Validate::Email());
         // Optional field (should be empty or contain a valid phone number)
-        archive << KeyValue("PhoneNumber", OmitIfNull(PhoneNumber), Refine::TrimWhitespace(), Validate::PhoneNumber());
+        archive << KeyValue("PhoneNumber", PhoneNumber, Refine::TrimWhitespace(), Validate::PhoneNumber());
         // `OmitIfNull` skips an empty value when saving (CSV writes an empty cell)
         archive << KeyValue("NickName", OmitIfNull(NickName));
         // Use fallback value "en" if missing data
@@ -156,7 +157,7 @@ int main()  // NOLINT(bugprone-exception-escape)
     std::vector<User> users;
     BitSerializer::LoadObject<JsonArchive>(users, sourceJson);
 
-    // Save back to JSON: empty nullable fields are omitted
+    // Save back to JSON: empty `OmitIfNull` fields are omitted, regular empty fields are written as ""
     SerializationOptions jsonOptions;
     jsonOptions.formatOptions.enableFormat = true;
     jsonOptions.formatOptions.paddingChar = ' ';
@@ -164,7 +165,7 @@ int main()  // NOLINT(bugprone-exception-escape)
     std::string json;
     BitSerializer::SaveObject<JsonArchive>(users, json, jsonOptions);
 
-    // Save to CSV: empty nullable fields are written as empty cells
+    // Save to CSV: empty fields are written as empty cells
     std::string csv;
     BitSerializer::SaveObject<CsvArchive>(users, csv);
 
@@ -199,6 +200,7 @@ JSON:
         "Birthday": "2001-03-10T00:00:00.0000000Z",
         "Name": "Ivan Petrov",
         "Email": "ivan.petrov@example.com",
+        "PhoneNumber": "",
         "Language": "ru"
     }
 ]
@@ -214,7 +216,7 @@ Id,Birthday,Name,Email,PhoneNumber,NickName,Language
 > treated as already-decoded text and must not contain a BOM. Use the stream/file overloads when the
 > source may contain a BOM or another encoding; see [Input and output data types](#input-and-output-data-types).
 
-BitSerializer treats missing fields as optional by default, but you can enforce mandatory fields using the `Required()` validator. Use `std::optional` with `OmitIfNull` when absence must be preserved as a distinct state: an empty value is skipped on saving (CSV writes an empty cell). The library's robust validation system collects all invalid fields during deserialization, enabling comprehensive error reporting (with localization support if needed). Additionally, BitSerializer ensures type safety by throwing exceptions for type mismatches or overflow errors, such as when deserializing values that exceed the capacity of the target type.
+BitSerializer treats missing fields as optional by default: a missing or `null` value keeps the member default, and `Fallback` can substitute a value when nothing was loaded. Use `std::optional` with `OmitIfNull` when absence must be preserved as a distinct state: an empty value is skipped on saving (CSV writes an empty cell). You can enforce mandatory fields using the `Required()` validator. The library's robust validation system collects all invalid fields during deserialization, enabling comprehensive error reporting (with localization support if needed). Additionally, BitSerializer ensures type safety by throwing exceptions for type mismatches or overflow errors, such as when deserializing values that exceed the capacity of the target type.
 
 ### Performance overview
 BitSerializer prioritizes reliability and usability, but we understand that performance remains a critical factor for serialization libraries.

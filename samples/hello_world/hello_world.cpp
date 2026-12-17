@@ -17,8 +17,9 @@ struct User
 	std::u16string Name;
 	std::chrono::system_clock::time_point Birthday;
 	std::string Email;
-	// Optional fields (maybe absent or `null` in the source JSON)
-	std::optional<std::string> PhoneNumber;
+	// Regular field (no `std::optional`): an absent or `null` key keeps the default value
+	std::string PhoneNumber;
+	// Optional field: an absent or `null` value is preserved and skipped when saving
 	std::optional<std::u32string> NickName;
 	std::string Language;
 
@@ -31,7 +32,7 @@ struct User
 		archive << KeyValue("Name", Name, Required(), Validate::MaxSize(32));
 		archive << KeyValue("Email", Email, Required(), Refine::TrimWhitespace(), Validate::Email());
 		// Optional field (should be empty or contain a valid phone number)
-		archive << KeyValue("PhoneNumber", OmitIfNull(PhoneNumber), Refine::TrimWhitespace(), Validate::PhoneNumber());
+		archive << KeyValue("PhoneNumber", PhoneNumber, Refine::TrimWhitespace(), Validate::PhoneNumber());
 		// `OmitIfNull` skips an empty value when saving (CSV writes an empty cell)
 		archive << KeyValue("NickName", OmitIfNull(NickName));
 		// Use fallback value "en" if missing data
@@ -51,7 +52,7 @@ int main()	// NOLINT(bugprone-exception-escape)
 	std::vector<User> users;
 	BitSerializer::LoadObject<JsonArchive>(users, sourceJson);
 
-	// Save back to JSON: empty nullable fields are omitted
+	// Save back to JSON: empty `OmitIfNull` fields are omitted, regular empty fields are written as ""
 	SerializationOptions jsonOptions;
 	jsonOptions.formatOptions.enableFormat = true;
 	jsonOptions.formatOptions.paddingChar = ' ';
@@ -59,7 +60,7 @@ int main()	// NOLINT(bugprone-exception-escape)
 	std::string json;
 	BitSerializer::SaveObject<JsonArchive>(users, json, jsonOptions);
 
-	// Save to CSV: empty nullable fields are written as empty cells
+	// Save to CSV: empty fields are written as empty cells
 	std::string csv;
 	BitSerializer::SaveObject<CsvArchive>(users, csv);
 

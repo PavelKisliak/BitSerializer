@@ -222,7 +222,7 @@ This chapter provides an overview of the performance characteristics of BitSeria
 
 #### Key performance insights
 - Formats implemented natively in BitSerializer (built-in JSON/JSONC, CSV and MsgPack) demonstrate excellent performance due to their DOM-free architecture. This approach eliminates intermediate object tree construction, enabling direct serialization/deserialization to/from streams.
-- The XML and YAML archives are thin wrappers over PugiXml and RapidYAML; their benchmark rows show the cost of the unified BitSerializer abstraction. The built-in JSON/JSONC and MsgPack archives are independent implementations and are compared directly with RapidJSON and msgpack-cxx.
+- The XML and YAML archives are built on top of PugiXml and RapidYAML; despite the overhead of the unified BitSerializer abstraction, their benchmark rows match or slightly outperform direct usage of these libraries, largely because number parsing and formatting go through BitSerializer's own faster conversion routines. The built-in JSON/JSONC and MsgPack archives are independent implementations and are compared directly with RapidJSON and msgpack-cxx.
 - All formats support non-linear loading of named fields, but maximum performance can be achieved when loading in the same order. This feature is important for compatibility and flexibility when working with complex models (e.g. for updating models).
 - Low-level byte scanning and comparison in the built-in archives are SIMD-accelerated (SSE2/NEON) where available, with a portable scalar fallback.
 - Hot paths are inlined selectively: performance-critical code gets forced inlining, while larger or cold paths stay out-of-line. This keeps the runtime fast without unnecessarily growing the resulting executable; optimizations that trade a noticeable code-size increase for a marginal speedup are not adopted.
@@ -235,7 +235,7 @@ It is important to note that comparing "Serialization" classes (like BitSerializ
 
 It should be noted, that the historical distinction between "DOM parsers" and "stream serializers" is increasingly blurred by modern libraries offering hybrid approaches (e.g. SAX, "on demand").
 
-The benchmark compares the built-in JSON archive with RapidJSON, the MsgPack archive with msgpack-cxx, and the XML/YAML archives with PugiXml and RapidYAML. For XML and YAML the BitSerializer archive is a thin layer over the same library, so the difference mainly shows the abstraction overhead. For JSON and MsgPack the implementations are independent, so the comparison is closer to a like-for-like performance test.
+The benchmark compares the built-in JSON archive with RapidJSON, the MsgPack archive with msgpack-cxx, and the XML/YAML archives with PugiXml and RapidYAML. For XML and YAML the BitSerializer archive is built on the same library: the comparison shows the overhead of the unified abstraction offset by BitSerializer's own number conversion routines, which are faster than the base libraries' built-in conversion (for example, PugiXml's `as_int()`/`as_double()`), especially with clang. For JSON and MsgPack the implementations are independent, so the comparison is closer to a like-for-like performance test.
 
 Most of the compared libraries are DOM-based parsers/serializers, while the BitSerializer built-in archives stream directly into the target object. This distinction explains part of the difference and is why the JSON/MsgPack rows are useful alongside the raw parser comparisons.
 
@@ -258,7 +258,7 @@ For this test model, MsgPack (10863 bytes) is smaller than JSON (12481), YAML (1
 
 Raw data: [`serialization_speed_report.json`](benchmarks/archives/benchmark_results/serialization_speed_report.json) (compiled/tested on Win/clang-cl/CXX23).
 
-In the current benchmark, the built-in JSON archive is faster than RapidJSON on both save and load, and MsgPack is faster than msgpack-cxx. The XML and YAML archives stay close to their base libraries, with the overhead of the unified abstraction. CSV is the most compact format, but has no direct competitor in this benchmark. For most applications, BitSerializer provides a good combination of reliability, feature completeness and performance.
+In the current benchmark, the built-in JSON archive is faster than RapidJSON on both save and load, and MsgPack is faster than msgpack-cxx. The XML and YAML archives perform on par with their base libraries (slightly faster in this run): the overhead of the unified abstraction is offset by BitSerializer's faster number conversion. CSV is the most compact format, but has no direct competitor in this benchmark. For most applications, BitSerializer provides a good combination of reliability, feature completeness and performance.
 
 ### How to install
 XML and YAML require third-party libraries, while the built-in JSON, CSV and MsgPack archives are self-contained (optional fast_float acceleration can be enabled). You can install only the ones which you need.
@@ -272,7 +272,7 @@ Just add BitSerializer to manifest file (`vcpkg.json`) in your project:
     "dependencies": [
         {
             "name": "bitserializer",
-            "features": [ "pugixml-archive", "rapidyaml-archive", "csv-archive", "msgpack-archive" ]
+            "features": [ "json-archive", "pugixml-archive", "rapidyaml-archive", "csv-archive", "msgpack-archive" ]
         }
     ]
 }
@@ -283,7 +283,7 @@ Enumerate features which you need, by default all are disabled. Use like as usua
 
 Alternatively, you can install the library via the command line:
 ```shell
-> vcpkg install bitserializer[pugixml-archive,rapidyaml-archive,csv-archive,msgpack-archive]
+> vcpkg install bitserializer[json-archive,pugixml-archive,rapidyaml-archive,csv-archive,msgpack-archive]
 ```
 In the square brackets enumerated all available formats, install only which you need.
 
@@ -294,6 +294,7 @@ The recipe of BitSerializer is available on [Conan-center](https://github.com/co
 bitserializer/x.xx
 
 [options]
+bitserializer/*:with_json=True
 bitserializer/*:with_pugixml=True
 bitserializer/*:with_rapidyaml=True
 bitserializer/*:with_csv=True

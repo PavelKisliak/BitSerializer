@@ -1,0 +1,313 @@
+/*******************************************************************************
+* Copyright (C) 2018-2026 by Pavel Kisliak                                     *
+* This file is part of BitSerializer library, licensed under the MIT license.  *
+*******************************************************************************/
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+#include "gtest/gtest.h"
+#include "bitserializer/json_archive.h"
+
+namespace
+{
+	template <BitSerializer::ArchiveType TFormat, typename TInput>
+	void AssertVisitKeysWithEmptyKeyReadingValues(TInput&& input,
+		const std::vector<std::pair<std::string, int>>& expected)
+	{
+		const BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		typename BitSerializer::Json::JsonArchiveWith<TFormat>::input_archive_type inputArchive(input, context);
+		auto objectScope = inputArchive.OpenObjectScope(0);
+		ASSERT_TRUE(objectScope.IsOpened());
+
+		std::vector<std::pair<std::string, int>> actual;
+		ASSERT_NO_THROW(objectScope.VisitKeys([&objectScope, &actual](auto&& key)
+		{
+			const std::string currentKey(key);
+			int value = 0;
+			EXPECT_TRUE(objectScope.SerializeValue(currentKey, value));
+			actual.emplace_back(currentKey, value);
+		}));
+		EXPECT_EQ(expected, actual);
+	}
+
+	template <BitSerializer::ArchiveType TFormat, typename TInput>
+	void AssertVisitKeysWithEmptyKeySkippingValues(TInput&& input,
+		const std::vector<std::string>& expectedKeys)
+	{
+		const BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		typename BitSerializer::Json::JsonArchiveWith<TFormat>::input_archive_type inputArchive(input, context);
+		auto objectScope = inputArchive.OpenObjectScope(0);
+		ASSERT_TRUE(objectScope.IsOpened());
+
+		std::vector<std::string> actualKeys;
+		ASSERT_NO_THROW(objectScope.VisitKeys([&actualKeys](auto&& key)
+		{
+			actualKeys.emplace_back(key);
+		}));
+		EXPECT_EQ(expectedKeys, actualKeys);
+	}
+
+	template <BitSerializer::ArchiveType TFormat, typename TInput>
+	void AssertVisitKeysCanRewind(TInput&& input, const std::vector<std::string>& expectedKeys)
+	{
+		const BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		typename BitSerializer::Json::JsonArchiveWith<TFormat>::input_archive_type inputArchive(input, context);
+		auto objectScope = inputArchive.OpenObjectScope(0);
+		ASSERT_TRUE(objectScope.IsOpened());
+
+		const auto collectKeys = [&objectScope](std::vector<std::string>& keys)
+		{
+			objectScope.VisitKeys([&keys](auto&& key)
+			{
+				keys.emplace_back(key);
+			});
+		};
+
+		std::vector<std::string> firstPassKeys;
+		std::vector<std::string> secondPassKeys;
+		ASSERT_NO_THROW(collectKeys(firstPassKeys));
+		ASSERT_NO_THROW(collectKeys(secondPassKeys));
+		EXPECT_EQ(expectedKeys, firstPassKeys);
+		EXPECT_EQ(expectedKeys, secondPassKeys);
+	}
+
+	template <BitSerializer::ArchiveType TFormat, typename TInput>
+	void AssertVisitKeysAfterPartialRead(TInput&& input, const std::vector<std::string>& expectedKeys)
+	{
+		const BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		typename BitSerializer::Json::JsonArchiveWith<TFormat>::input_archive_type inputArchive(input, context);
+		auto objectScope = inputArchive.OpenObjectScope(0);
+		ASSERT_TRUE(objectScope.IsOpened());
+
+		const std::string firstKey = "a";
+		int firstValue = 0;
+		ASSERT_TRUE(objectScope.SerializeValue(firstKey, firstValue));
+		EXPECT_EQ(1, firstValue);
+
+		std::vector<std::string> actualKeys;
+		ASSERT_NO_THROW(objectScope.VisitKeys([&actualKeys](auto&& key)
+		{
+			actualKeys.emplace_back(key);
+		}));
+		EXPECT_EQ(expectedKeys, actualKeys);
+	}
+
+	template <BitSerializer::ArchiveType TFormat, typename TInput>
+	void AssertSerializeValue(TInput&& input, const std::string& key, bool expectedFound, int expectedValue)
+	{
+		const BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		typename BitSerializer::Json::JsonArchiveWith<TFormat>::input_archive_type inputArchive(input, context);
+		auto objectScope = inputArchive.OpenObjectScope(0);
+		ASSERT_TRUE(objectScope.IsOpened());
+
+		int actualValue = 0;
+		const bool actualFound = objectScope.SerializeValue(key, actualValue);
+		EXPECT_EQ(expectedFound, actualFound);
+		if (expectedFound)
+		{
+			EXPECT_EQ(expectedValue, actualValue);
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Tests of visiting object keys with an empty key
+//-----------------------------------------------------------------------------
+TEST(JsonReadObjectScope, ShouldVisitKeysWithEmptyKeyWhenReadingValues)
+{
+	const std::vector<std::pair<std::string, std::vector<std::pair<std::string, int>>>> testCases{
+		{ R"({"": 1, "a": 2})", { {"", 1}, {"a", 2} } },
+		{ R"({"a": 1, "": 2, "b": 3})", { {"a", 1}, {"", 2}, {"b", 3} } },
+		{ R"({"a": 1, "": 2})", { {"a", 1}, {"", 2} } },
+		{ R"({"": 1})", { {"", 1} } }
+	};
+
+	for (const auto& [json, expected] : testCases)
+	{
+		SCOPED_TRACE(json);
+		AssertVisitKeysWithEmptyKeyReadingValues<BitSerializer::ArchiveType::Json>(json, expected);
+	}
+
+	const std::string json = R"({"": 1, "a": 2})";
+	const std::vector<std::pair<std::string, int>> expected{ {"", 1}, {"a", 2} };
+	std::istringstream stream(json);
+	AssertVisitKeysWithEmptyKeyReadingValues<BitSerializer::ArchiveType::Json>(stream, expected);
+	AssertVisitKeysWithEmptyKeyReadingValues<BitSerializer::ArchiveType::Jsonc>(json, expected);
+}
+
+TEST(JsonReadObjectScope, ShouldVisitKeysWithEmptyKeyWhenSkippingValues)
+{
+	const std::vector<std::pair<std::string, std::vector<std::string>>> testCases{
+		{ R"({"": 1, "a": 2})", { "", "a" } },
+		{ R"({"a": 1, "": 2, "b": 3})", { "a", "", "b" } },
+		{ R"({"a": 1, "": 2})", { "a", "" } },
+		{ R"({"": 1})", { "" } }
+	};
+
+	for (const auto& [json, expectedKeys] : testCases)
+	{
+		SCOPED_TRACE(json);
+		AssertVisitKeysWithEmptyKeySkippingValues<BitSerializer::ArchiveType::Json>(json, expectedKeys);
+	}
+
+	const std::string json = R"({"": 1, "a": 2})";
+	const std::vector<std::string> expectedKeys{ "", "a" };
+	std::istringstream stream(json);
+	AssertVisitKeysWithEmptyKeySkippingValues<BitSerializer::ArchiveType::Json>(stream, expectedKeys);
+	AssertVisitKeysWithEmptyKeySkippingValues<BitSerializer::ArchiveType::Jsonc>(json, expectedKeys);
+}
+
+//-----------------------------------------------------------------------------
+// Tests of VisitKeys rewind
+//-----------------------------------------------------------------------------
+TEST(JsonReadObjectScope, ShouldVisitKeysAfterRewind)
+{
+	const std::string json = R"({"": 1, "a": 2, "b": 3})";
+	const std::vector<std::string> expectedKeys{ "", "a", "b" };
+	AssertVisitKeysCanRewind<BitSerializer::ArchiveType::Json>(json, expectedKeys);
+	std::istringstream stream(json);
+	AssertVisitKeysCanRewind<BitSerializer::ArchiveType::Json>(stream, expectedKeys);
+}
+
+TEST(JsonReadObjectScope, ShouldVisitKeysAfterPartialRead)
+{
+	const std::string json = R"({"a": 1, "": 2, "b": 3})";
+	const std::vector<std::string> expectedKeys{ "a", "", "b" };
+	AssertVisitKeysAfterPartialRead<BitSerializer::ArchiveType::Json>(json, expectedKeys);
+	std::istringstream stream(json);
+	AssertVisitKeysAfterPartialRead<BitSerializer::ArchiveType::Json>(stream, expectedKeys);
+}
+
+//-----------------------------------------------------------------------------
+// Tests of reading values by key with an empty key
+//-----------------------------------------------------------------------------
+TEST(JsonReadObjectScope, ShouldSkipEmptyKeyWhenFindingValue)
+{
+	const std::string json = R"({"": 7, "a": 2})";
+	AssertSerializeValue<BitSerializer::ArchiveType::Json>(json, "a", true, 2);
+	std::istringstream stream(json);
+	AssertSerializeValue<BitSerializer::ArchiveType::Json>(stream, "a", true, 2);
+}
+
+TEST(JsonReadObjectScope, ShouldFindValueByEmptyKey)
+{
+	const std::string json = R"({"a": 1, "": 7, "b": 3})";
+	AssertSerializeValue<BitSerializer::ArchiveType::Json>(json, "", true, 7);
+	AssertSerializeValue<BitSerializer::ArchiveType::Json>(json, "b", true, 3);
+	AssertSerializeValue<BitSerializer::ArchiveType::Jsonc>(json, "", true, 7);
+	std::istringstream stream(json);
+	AssertSerializeValue<BitSerializer::ArchiveType::Json>(stream, "", true, 7);
+}
+
+TEST(JsonReadObjectScope, ShouldReturnFalseWhenKeyIsMissingAfterEmptyKey)
+{
+	const std::string json = R"({"": 7})";
+	AssertSerializeValue<BitSerializer::ArchiveType::Json>(json, "a", false, 0);
+	std::istringstream stream(json);
+	AssertSerializeValue<BitSerializer::ArchiveType::Json>(stream, "a", false, 0);
+}
+
+//-----------------------------------------------------------------------------
+// Tests of GetPath with an empty key
+//-----------------------------------------------------------------------------
+TEST(JsonReadObjectScope, ShouldIncludeEmptyKeyInPath)
+{
+	const std::string json = R"({"": 1, "a": 2})";
+	const BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	BitSerializer::Json::JsonArchive::input_archive_type inputArchive(json, context);
+	auto objectScope = inputArchive.OpenObjectScope(0);
+	ASSERT_TRUE(objectScope.IsOpened());
+
+	std::vector<std::string> actualPaths;
+	std::vector<int> actualValues;
+	std::vector<std::string> pathsAfterReading;
+	ASSERT_NO_THROW(objectScope.VisitKeys([&objectScope, &actualPaths, &actualValues, &pathsAfterReading](auto&& key)
+	{
+		const std::string currentKey(key);
+		actualPaths.push_back(objectScope.GetPath());
+		int value = 0;
+		EXPECT_TRUE(objectScope.SerializeValue(currentKey, value));
+		actualValues.push_back(value);
+		pathsAfterReading.push_back(objectScope.GetPath());
+	}));
+
+	const std::vector<std::string> expectedPaths{ "/", "/a" };
+	const std::vector<int> expectedValues{ 1, 2 };
+	const std::vector<std::string> expectedPathsAfterReading{ "", "" };
+	EXPECT_EQ(expectedPaths, actualPaths);
+	EXPECT_EQ(expectedValues, actualValues);
+	EXPECT_EQ(expectedPathsAfterReading, pathsAfterReading);
+}
+
+TEST(JsonReadObjectScope, ShouldIncludeEmptyKeyInNestedPath)
+{
+	const std::string json = R"({"outer": {"a": 1, "": 2}})";
+	const BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	BitSerializer::Json::JsonArchive::input_archive_type inputArchive(json, context);
+	auto rootScope = inputArchive.OpenObjectScope(0);
+	ASSERT_TRUE(rootScope.IsOpened());
+
+	std::vector<std::string> actualPaths;
+	std::vector<int> actualValues;
+	std::vector<std::string> pathsAfterReading;
+	{
+		const std::string outerKey = "outer";
+		auto outerScope = rootScope.OpenObjectScope(outerKey, 0);
+		ASSERT_TRUE(outerScope.IsOpened());
+		EXPECT_EQ("/outer", outerScope.GetPath());
+
+		ASSERT_NO_THROW(outerScope.VisitKeys([&outerScope, &actualPaths, &actualValues, &pathsAfterReading](auto&& key)
+		{
+			const std::string currentKey(key);
+			actualPaths.push_back(outerScope.GetPath());
+			int value = 0;
+			EXPECT_TRUE(outerScope.SerializeValue(currentKey, value));
+			actualValues.push_back(value);
+			pathsAfterReading.push_back(outerScope.GetPath());
+		}));
+	}
+
+	const std::vector<std::string> expectedPaths{ "/outer/a", "/outer/" };
+	const std::vector<int> expectedValues{ 1, 2 };
+	const std::vector<std::string> expectedPathsAfterReading{ "/outer", "/outer" };
+	EXPECT_EQ(expectedPaths, actualPaths);
+	EXPECT_EQ(expectedValues, actualValues);
+	EXPECT_EQ(expectedPathsAfterReading, pathsAfterReading);
+	EXPECT_EQ("", rootScope.GetPath());
+}
+
+//-----------------------------------------------------------------------------
+// Tests of cleanup when a callback throws
+//-----------------------------------------------------------------------------
+TEST(JsonReadObjectScope, ShouldCleanUpStateWhenVisitKeysCallbackThrows)
+{
+	const std::string json = R"({"": 1, "a": 2})";
+	const BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	BitSerializer::Json::JsonArchive::input_archive_type inputArchive(json, context);
+
+	auto objectScope = inputArchive.OpenObjectScope(0);
+	ASSERT_TRUE(objectScope.IsOpened());
+	EXPECT_THROW(objectScope.VisitKeys([](auto&&)
+	{
+		throw std::runtime_error("test");
+	}), std::runtime_error);
+	EXPECT_EQ("/", objectScope.GetPath());
+
+	std::vector<std::string> actualKeys;
+	ASSERT_NO_THROW(objectScope.VisitKeys([&actualKeys](auto&& key)
+	{
+		actualKeys.emplace_back(key);
+	}));
+	const std::vector<std::string> expectedKeys{ "", "a" };
+	EXPECT_EQ(expectedKeys, actualKeys);
+}

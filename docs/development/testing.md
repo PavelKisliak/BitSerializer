@@ -74,6 +74,7 @@ Shared test utilities live in `src/testing_tools/` — reuse them instead of wri
 | `TestEncodingPolicy<TArchive>(policy)` | UTF encoding error policy on invalid sequences |
 | `TestSkippingObjectValueWhenMismatchKey<TArchive>()` | Mismatched keys must leave target fields untouched |
 | `TestVisitKeysInObjectScope<TArchive>(skipValues=false)` | Visit keys in an object scope |
+| `TestSerializeMapWithEmptyKey<TArchive>()` | Save/load a map with an empty key |
 | `TestThrowExceptionWhenFileAlreadyExists<TArchive>()` | `SaveObjectToFile` must throw when the file exists |
 
 **`common_test_entities.h`** — reusable serializable test classes. Use these instead of writing your own one-field/multi-field classes for roundtrip tests.

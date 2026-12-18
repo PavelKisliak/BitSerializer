@@ -441,6 +441,27 @@ TEST(JsonArchive, SerializeClassWithSkippingFields)
 	TestSerializeType<JsonArchive>(arrayOfObjects);
 }
 
+TEST(JsonArchive, ShouldSkipEmptyKeyWhenLoadingStruct)
+{
+	TestClassWithSubTypes<int, int> actual(0, 0);
+	ASSERT_NO_THROW(BitSerializer::LoadObject<JsonArchive>(actual,
+		R"({"": 1, "Member_0": 7, "Member_1": 8})"));
+	EXPECT_EQ(7, std::get<0>(actual));
+	EXPECT_EQ(8, std::get<1>(actual));
+}
+
+TEST(JsonArchive, ShouldSerializeClassWithEmptyKey)
+{
+	TestClassWithDynamicKey<int> source("", 7);
+	std::string output;
+	ASSERT_NO_THROW(BitSerializer::SaveObject<JsonArchive>(source, output));
+	EXPECT_EQ(R"({"":7})", output);
+
+	TestClassWithDynamicKey<int> actual("", 0);
+	ASSERT_NO_THROW(BitSerializer::LoadObject<JsonArchive>(actual, output));
+	EXPECT_EQ(7, actual.Value);
+}
+
 //-----------------------------------------------------------------------------
 // Tests of serialization for raw JSON
 //-----------------------------------------------------------------------------

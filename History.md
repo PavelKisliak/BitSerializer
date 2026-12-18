@@ -20,6 +20,9 @@
     - `MultipleOf(5)` now rejects `10.5` (in 0.91 it was truncated to `10` and accepted).
     - `MultipleOf(3u)` now accepts `-3` and `MultipleOf(3)` accepts `UINT_MAX` (in 0.91 both failed).
 
+### Bug fixes
+- Fixed an empty JSON object key triggering an assertion in Debug and desynchronizing `VisitKeys`/map loading in Release.
+
 ## 0.91 (20 Nov 2026)
 
 ### New features

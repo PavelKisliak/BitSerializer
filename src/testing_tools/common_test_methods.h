@@ -18,6 +18,7 @@
 
 #include "common_test_entities.h"
 #include "bitserializer/types/std/array.h"
+#include "bitserializer/types/std/map.h"
 #include "bitserializer/types/std/optional.h"
 #include "bitserializer/types/std/tuple.h"
 #include "bitserializer/types/std/vector.h"
@@ -1129,6 +1130,42 @@ void TestVisitKeysInObjectScope(bool skipValues = false)
 		++index;
 	});
 	EXPECT_EQ(expectedValues.size(), index);
+}
+
+/**
+ * @brief Tests saving and loading maps with an empty key.
+ *
+ * @tparam TArchive The archive type used for serialization.
+ */
+template <typename TArchive>
+void TestSerializeMapWithEmptyKey()
+{
+	using TKey = typename TArchive::key_type;
+	const std::map<TKey, int> expectedMap{
+		{ TKey{}, 1 },
+		{ BitSerializer::Convert::To<TKey>("a"), 2 }
+	};
+
+	typename TArchive::preferred_output_type outputArchive{};
+	BitSerializer::SaveObject<TArchive>(expectedMap, outputArchive);
+
+	std::map<TKey, int> actualMap;
+	actualMap.emplace(TKey{}, 99);
+	BitSerializer::LoadObject<TArchive>(actualMap, outputArchive);
+
+	GTestExpectEq(expectedMap, actualMap);
+
+	const std::map<TKey, std::map<TKey, int>> expectedNestedMap{
+		{ BitSerializer::Convert::To<TKey>("outer"), { { TKey{}, 3 } } }
+	};
+
+	typename TArchive::preferred_output_type nestedOutputArchive{};
+	BitSerializer::SaveObject<TArchive>(expectedNestedMap, nestedOutputArchive);
+
+	std::map<TKey, std::map<TKey, int>> actualNestedMap;
+	BitSerializer::LoadObject<TArchive>(actualNestedMap, nestedOutputArchive);
+
+	GTestExpectEq(expectedNestedMap, actualNestedMap);
 }
 
 // NOLINTEND(bugprone-unchecked-optional-access)

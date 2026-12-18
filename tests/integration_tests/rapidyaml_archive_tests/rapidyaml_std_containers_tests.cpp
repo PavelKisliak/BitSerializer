@@ -49,6 +49,11 @@ TEST(RapidYamlArchive, SerializeStdContainers)
 	TestSerializeType<YamlArchive, std::valarray<int>>();
 }
 
+TEST(RapidYamlArchive, ShouldSerializeMapWithEmptyKey)
+{
+	TestSerializeMapWithEmptyKey<YamlArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Tests of serialization for std::map as a YAML dictionary (MapAsDictionary)
 //-----------------------------------------------------------------------------

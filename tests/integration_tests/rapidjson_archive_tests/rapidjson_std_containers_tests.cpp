@@ -49,6 +49,11 @@ TEST(RapidJsonArchive, SerializeStdContainers)
 	TestSerializeType<JsonArchive, std::valarray<int>>();
 }
 
+TEST(RapidJsonArchive, ShouldSerializeMapWithEmptyKey)
+{
+	TestSerializeMapWithEmptyKey<JsonArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Tests of serialization for std::map as a dictionary (MapAsDictionary)
 //-----------------------------------------------------------------------------

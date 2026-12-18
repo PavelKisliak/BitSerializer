@@ -750,7 +750,7 @@ public:
 		{
 			try
 			{
-				if (!mCurrentKey.empty())
+				if (mHasCurrentKey)
 				{
 					SkipCurrentKeyValue();
 				}
@@ -768,11 +768,14 @@ public:
 
 	/**
 	 * @brief Gets the current path in Json.
+	 *
+	 * An empty key that is still pending is appended as a trailing separator.
+	 * In a nested path this adds an empty segment.
 	 */
 	[[nodiscard]] std::string GetPath() const override
 	{
 		std::string path = JsonReadScopeBase::GetPath();
-		if (!mCurrentKey.empty())
+		if (mHasCurrentKey)
 		{
 			path.push_back(path_separator);
 			path += mCurrentKey;
@@ -792,11 +795,12 @@ public:
 		// Rewind to start of object
 		if (mStartPos != mJsonReader->GetPosition())
 		{
-			if (!mCurrentKey.empty())
+			if (mHasCurrentKey)
 			{
 				SkipCurrentKeyValue();
 			}
 			mJsonReader->SetPosition(mStartPos);
+			mIndex = 0;
 		}
 
 		while (!mJsonReader->IsObjectEnd())
@@ -804,7 +808,7 @@ public:
 			ReadKey();
 			fn(mCurrentKey);
 
-			if (!mCurrentKey.empty())
+			if (mHasCurrentKey)
 			{
 				SkipCurrentKeyValue();
 			}
@@ -818,6 +822,7 @@ public:
 		{
 			++mIndex;
 			mCurrentKey = {};
+			mHasCurrentKey = false;
 			return mJsonReader->ReadValue(value);
 		}
 		return false;
@@ -830,6 +835,7 @@ public:
 		{
 			++mIndex;
 			mCurrentKey = {};
+			mHasCurrentKey = false;
 			return mJsonReader->ReadValue(value);
 		}
 		return false;
@@ -845,6 +851,7 @@ public:
 		{
 			++mIndex;
 			mCurrentKey = {};
+			mHasCurrentKey = false;
 			return mJsonReader->ReadRawValue(value.Get());
 		}
 		return false;
@@ -881,6 +888,7 @@ public:
 	void OnFinishChildScope() override
 	{
 		mCurrentKey = {};
+		mHasCurrentKey = false;
 		++mIndex;
 	}
 
@@ -892,6 +900,7 @@ private:
 			mJsonReader->ReadValueSeparator();
 		}
 		mJsonReader->ReadKey(mCurrentKey);
+		mHasCurrentKey = true;
 	}
 
 	/**
@@ -918,7 +927,7 @@ private:
 	template <typename TKey>
 	bool FindValueByKey(TKey&& key)
 	{
-		if (!mCurrentKey.empty())
+		if (mHasCurrentKey)
 		{
 			if (AreKeysEqual(mCurrentKey, key)) {
 				return true;
@@ -953,8 +962,9 @@ private:
 
 	void SkipCurrentKeyValue()
 	{
-		assert(!mCurrentKey.empty());
+		assert(mHasCurrentKey);
 		mCurrentKey = {};
+		mHasCurrentKey = false;
 		mJsonReader->SkipValue();
 		++mIndex;
 	}
@@ -963,6 +973,7 @@ private:
 	size_t mStartPos;
 	size_t mIndex = 0;
 	std::string_view mCurrentKey;
+	bool mHasCurrentKey = false;
 };
 
 

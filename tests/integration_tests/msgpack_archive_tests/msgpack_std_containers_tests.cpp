@@ -104,6 +104,11 @@ TEST(MsgPackArchive, SerializeStdContainers)
 	TestSerializeType<MsgPackArchive, std::valarray<int>>();
 }
 
+TEST(MsgPackArchive, ShouldSerializeMapWithEmptyKey)
+{
+	TestSerializeMapWithEmptyKey<MsgPackArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Tests of serialization for nested binary containers
 //-----------------------------------------------------------------------------

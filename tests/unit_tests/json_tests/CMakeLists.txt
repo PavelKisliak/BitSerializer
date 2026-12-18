@@ -8,6 +8,7 @@ add_executable(${PROJECT_NAME}
     $<TARGET_OBJECTS:json_impl> $<TARGET_OBJECTS:common_impl>
     json_reader_fixture.h
     json_reader_tests.cpp
+    json_scope_tests.cpp
     json_writer_fixture.h
     json_writer_tests.cpp
 )

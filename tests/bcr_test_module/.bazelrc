@@ -1,0 +1,3 @@
+# A nested test module lives inside the source tree;
+# keep Bazel's convenience symlinks out of it so the parent repository never traverses them.
+common --experimental_convenience_symlinks=ignore

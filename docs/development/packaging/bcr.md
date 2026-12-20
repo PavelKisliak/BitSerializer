@@ -79,6 +79,8 @@ bcr_test_module:
 
 `module_path: ""` uses the archive root as the root module, so dev dependencies are active and the XML/YAML archives are built and tested too. Keep the consumer list to targets that build without dev dependencies: `pugixml_archive` and `rapidyaml_archive` need the third-party module in the consumer rule. Keep the platforms on active runners (`ubuntu2404`, not `ubuntu2204`). When an archive is added or removed, update both matrices and the corresponding `BUILD.bazel` targets together.
 
+The repository also ships a consumer-style test module at `tests/bcr_test_module`. For a release whose archive contains it, set `bcr_test_module.module_path: tests/bcr_test_module` and `test_targets: ["//..."]`: it uses `local_path_override(path = "../..")`, declares `pugixml`/`rapidyaml` itself, builds a round trip for every public archive and verifies the `@bitserializer` alias. Only one `bcr_test_module` section is allowed, so `module_path: ""` (the archive's own test suite) and the consumer module are alternatives. The nested module relies on the root `.bazelignore` entry and its own `.bazelrc` (`common --experimental_convenience_symlinks=ignore`) so the parent `//...` skips it and Bazel leaves no convenience symlinks in the source tree. Its dependency pins and `.bazelversion` must match the root files; `tools/bazel/check_module_version.py` checks this in CI.
+
 ## Local validation
 
 ```powershell

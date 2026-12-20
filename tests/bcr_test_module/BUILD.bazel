@@ -1,0 +1,64 @@
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_test(
+    name = "core_test",
+    size = "small",
+    srcs = ["core_test.cpp"],
+    deps = ["@bitserializer"],
+)
+
+cc_test(
+    name = "json_test",
+    size = "small",
+    srcs = [
+        "consumer_test.h",
+        "json_test.cpp",
+    ],
+    deps = ["@bitserializer//:json_archive"],
+)
+
+cc_test(
+    name = "csv_test",
+    size = "small",
+    srcs = [
+        "consumer_test.h",
+        "csv_test.cpp",
+    ],
+    deps = ["@bitserializer//:csv_archive"],
+)
+
+cc_test(
+    name = "msgpack_test",
+    size = "small",
+    srcs = [
+        "consumer_test.h",
+        "msgpack_test.cpp",
+    ],
+    deps = ["@bitserializer//:msgpack_archive"],
+)
+
+cc_test(
+    name = "pugixml_test",
+    size = "small",
+    srcs = [
+        "consumer_test.h",
+        "pugixml_test.cpp",
+    ],
+    deps = [
+        "@bitserializer//:pugixml_archive",
+        "@pugixml//:pugixml",
+    ],
+)
+
+cc_test(
+    name = "rapidyaml_test",
+    size = "small",
+    srcs = [
+        "consumer_test.h",
+        "rapidyaml_test.cpp",
+    ],
+    deps = [
+        "@bitserializer//:rapidyaml_archive",
+        "@rapidyaml//:rapidyaml",
+    ],
+)

@@ -146,6 +146,8 @@ bcr_test_module:
 
 `module_path: ""` uses the archive root as the root module, so `dev_dependency` entries are active and the XML/YAML test targets link their third-party modules. That is the part that covers `pugixml_archive` and `rapidyaml_archive`; keep the consumer list to targets that build without dev dependencies.
 
+The repository also ships a consumer-style test module at `tests/bcr_test_module`. Point `bcr_test_module.module_path` at it and run `test_targets: ["//..."]` for releases whose archive contains the module. It depends on the module through `local_path_override(path = "../..")`, declares `pugixml` and `rapidyaml` as ordinary consumer dependencies, and verifies the `@bitserializer` alias, every public archive target, and a save/load round trip for each archive. The nested module requires the root `.bazelignore` entry (so the parent `//...` skips it) and its own `.bazelrc` with `common --experimental_convenience_symlinks=ignore` (so Bazel leaves no convenience symlinks in the source tree). Its dependency pins (`rules_cc`, `pugixml`, `rapidyaml`) and `.bazelversion` must match the root files; `tools/bazel/check_module_version.py` checks this in CI, and the BCR presubmit matrix overrides the Bazel version with its own. There is only one `bcr_test_module` section: `module_path: ""` runs the archive's own test suite, while the consumer module checks the targets from outside; keep the integration suite in the repository CI.
+
 Keep the platform list on active runners (`ubuntu2404`, not `ubuntu2204`) and include the current Bazel LTS track. BCR maintainers ask for the platform update when a runner reaches end of life.
 
 The repository exposes `alias(name = "bitserializer", actual = ":core")`, so `@bitserializer` resolves for consumers. Add it to `build_targets` only for versions that ship the alias.
@@ -240,7 +242,7 @@ The module is published, so prefer the `bazel-contrib/publish-to-bcr` GitHub app
 Keep in the upstream repository:
 
 - the alias target `bitserializer` for the shortform `@bitserializer`;
-- the `bcr_test_module` entry that runs `//tests/integration_tests:all_tests`;
+- `tests/bcr_test_module`, its `.bazelrc`, and the root `.bazelignore` entry; set `bcr_test_module.module_path` to it once the archive ships it;
 - `compatibility_level` in the module template once compatibility promises need to be enforced.
 
 Do not change those only in the BCR copy; keep the upstream module and the BCR module definition consistent.

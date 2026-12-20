@@ -25,7 +25,7 @@ Prepare package-manager releases for BitSerializer. The authoritative human-read
 - Reuse [`tests/acceptance_tests`](../../../tests/acceptance_tests/CMakeLists.txt) for installed-package verification. Do not add another consumer test project unless acceptance tests cannot cover the scenario.
 - Preserve encoding and line endings. Use the `edit`/`write` tools, not PowerShell text cmdlets, for repository files.
 - Treat package-manager repositories as external: branch from the upstream default branch, keep unrelated changes out, and follow each repository's PR template.
-- Scripts discover the archive set from the release tag and the package metadata. They warn when a source archive has no matching recipe option or a recipe option has no source archive; use `--strict` to make that a failure. When an archive is added, removed or deprecated, audit every package surface manually (`vcpkg.json`, `portfile.cmake`, `usage`, Conan options/components/test_package, BCR presubmit targets, `BUILD.bazel`, acceptance tests, README).
+- Scripts discover the archive set from the release tag and the package metadata. They warn when a source archive has no matching recipe option or a recipe option has no source archive; use `--strict` to make that a failure. When an archive is added, removed or deprecated, audit every package surface manually (`vcpkg.json`, `portfile.cmake`, `usage`, Conan options/components/test_package, BCR presubmit targets, `tests/bcr_test_module`, `BUILD.bazel`, acceptance tests, README).
 
 ## Version discovery
 
@@ -121,6 +121,6 @@ Open the PR as ready for review, except on vcpkg where a draft is a reasonable w
 - All hashes are computed from the final archives and recorded in the correct format.
 - The port/recipe/module builds at least the supported feature matrix locally.
 - `tests/acceptance_tests` passes against the installed package for the enabled archives.
-- The BCR module version is appended to `metadata.json`, its presubmit runs the upstream test suite through `bcr_test_module`, and `bazel run //tools:bcr_validation` reports no module errors.
+- The BCR module version is appended to `metadata.json`, its presubmit verifies the consumer targets and runs the archive's own test suite through `bcr_test_module` (or the consumer module at `tests/bcr_test_module` once the archive ships it, by pointing `module_path` there), and `bazel run //tools:bcr_validation` reports no module errors.
 - The PR description follows the target repository's template and states what was tested and what was not.
 - No credentials, personal paths or unrelated changes are committed.

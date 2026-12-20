@@ -240,11 +240,14 @@ Bazel builds the library and the integration tests from source and fetches all d
 ```bash
 bazel build //...
 bazel test //tests/integration_tests:all_tests
+(cd tests/bcr_test_module && bazel test //...)
 ```
 
 Public targets are `//:core`, `//:json_archive`, `//:csv_archive`, `//:msgpack_archive`, `//:pugixml_archive` and `//:rapidyaml_archive` (the deprecated RapidJSON archive is not exposed). The integration tests use dev-only dependencies and are marked `manual`, so wildcard builds stay usable for consumers; run the `all_tests` suite explicitly. On Windows, set `BAZEL_SH` to the Git Bash executable before running `bazel test`.
 
-`MODULE.bazel` is generated from `cmake/MODULE.bazel.in` during CMake configure; do not edit it manually. The version is taken from `CMakeLists.txt`, so after bumping it for a release, rerun CMake and commit the regenerated `MODULE.bazel` (CI checks the consistency with `tools/bazel/check_module_version.py`).
+`tests/bcr_test_module` is a nested Bazel module that consumes `bitserializer` from the outside for the BCR presubmit: the `@bitserializer` alias, every public archive target and the XML/YAML wrappers with explicit `pugixml`/`rapidyaml` dependencies. It lives inside the source tree, so the root `.bazelignore` excludes it from `//...`; run its tests from its own directory as shown above. CI runs them after the root Bazel tests.
+
+`MODULE.bazel` is generated from `cmake/MODULE.bazel.in` during CMake configure; do not edit it manually. The version is taken from `CMakeLists.txt`, so after bumping it for a release, rerun CMake and commit the regenerated `MODULE.bazel` (CI checks the consistency and that `tests/bcr_test_module` pins the same dependency versions and `.bazelversion` with `tools/bazel/check_module_version.py`).
 
 ### Static analysis (clang-tidy)
 
@@ -354,7 +357,8 @@ BitSerializer/
 │   │   ├── rapidjson_archive_tests/
 │   │   ├── rapidyaml_archive_tests/
 │   │   └── convert_api_tests/
-│   └── acceptance_tests/           # Installed-library tests (reuses integration tests, CI Valgrind checks)
+│   ├── acceptance_tests/           # Installed-library tests (reuses integration tests, CI Valgrind checks)
+│   └── bcr_test_module/            # Nested Bazel module for the BCR consumer presubmit
 │
 ├── samples/                        # 15 example projects (hello_world, validation, versioning, etc.)
 ├── benchmarks/                     # archives/ (round-trip) + harness/ (perf utils, A/B harness) + microbenchmarks/

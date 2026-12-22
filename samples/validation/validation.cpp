@@ -17,10 +17,10 @@ public:
 		archive << KeyValue("LastName", mLastName, Required(), Validate::MaxSize(16));
 		archive << KeyValue("Email", mEmail, Required(), Validate::Email());
 		// Custom validation with lambda
-		archive << KeyValue("NickName", mNickName, [](const std::string& value, bool isLoaded) -> std::optional<std::string>
+		archive << KeyValue("NickName", mNickName, [](const std::string& value, SerializationResult result) -> std::optional<std::string>
 		{
-			// Loaded string should has text without spaces or should be NULL
-			if (!isLoaded || value.find_first_of(' ') == std::string::npos) {
+			// Loaded string should contain text without spaces
+			if (result != SerializationResult::Value || value.find_first_of(' ') == std::string::npos) {
 				return std::nullopt;
 			}
 			return "Nickname must not contain spaces";

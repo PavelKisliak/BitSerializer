@@ -217,7 +217,7 @@ Id,Birthday,Name,Email,PhoneNumber,NickName,Language
 > treated as already-decoded text and must not contain a BOM. Use the stream/file overloads when the
 > source may contain a BOM or another encoding; see [Input and output data types](#input-and-output-data-types).
 
-BitSerializer treats missing fields as optional by default: a missing or `null` value keeps the member default, and `Fallback` can substitute a value when nothing was loaded. Use `std::optional` with `OmitIfNull` when absence must be preserved as a distinct state: an empty value is skipped on saving (CSV writes an empty cell). You can enforce mandatory fields using the `Required()` validator. The library's robust validation system collects all invalid fields during deserialization, enabling comprehensive error reporting (with localization support if needed). Additionally, BitSerializer ensures type safety by throwing exceptions for type mismatches or overflow errors, such as when deserializing values that exceed the capacity of the target type.
+BitSerializer treats missing fields as optional by default: a missing field keeps the member default, and `Fallback` can substitute a value when the field is absent or skipped by a policy (an explicit `null` is preserved). Use `std::optional` with `OmitIfNull` when absence must be preserved as a distinct state: an empty value is skipped on saving (CSV writes an empty cell). You can enforce mandatory fields using the `Required()` validator. The library's robust validation system collects all invalid fields during deserialization, enabling comprehensive error reporting (with localization support if needed). Additionally, BitSerializer ensures type safety by throwing exceptions for type mismatches or overflow errors, such as when deserializing values that exceed the capacity of the target type.
 
 ### Performance overview
 BitSerializer prioritizes reliability and usability, but we understand that performance remains a critical factor for serialization libraries.
@@ -655,7 +655,7 @@ Custom nullable types can provide a `Serialize()` overload in their namespace or
 Nullable fields follow the serialization status contract described in [Serialization status](#serialization-status): an explicit `null` loads as `Null` (and resets an existing nullable value), while an absent key loads as `Absent`. CSV is positional and cannot represent a real `null`: an empty cell is `Absent` for non-string fields, `Value("")` for string-like fields, and `Value` for `std::nullptr_t`. Consequently, for CSV an empty cell loads into `std::optional<std::string>` as an engaged empty string, while enum/chrono/ctime cells fail conversion (`Skipped` or an exception according to policy) and `std::filesystem::path` becomes an empty path (`Value`). XML attributes are also special: a present empty attribute loads as an empty string/`0` (`Value`), and an absent attribute is `Absent` (including for `std::nullptr_t`).
 
 > [!NOTE]
-> `Required()` checks whether a value was loaded, so it cannot distinguish an absent key from an explicit `null` for nullable values. If that distinction matters, use a separate flag or handle the field manually.
+> For nullable values (`std::optional`, smart pointers, custom nullable types), `Required()` accepts an explicit `null` and rejects only an absent or skipped field, while `Validate::NotNull()` rejects an explicit `null`; combine both to require a non-null value. `Refine::Fallback()` does not overwrite an explicit `null`.
 
 `std::span` is a non-owning view. Saving works for both fixed and dynamic extents; loading writes into the existing span elements, so the target must already reference enough storage and the number of loaded items must match the span size. `std::span<const T>` is save-only.
 
@@ -1601,7 +1601,7 @@ Low-level `Serialize()` overloads return `BitSerializer::SerializationResult`, w
 > if (!Serialize(...))   // -> if (!BitSerializer::IsLoaded(result))
 > ```
 
-The `void Serialize(TArchive& archive)` method, `SerializeObject()`, `SerializeArray()`, `LoadObject()`/`SaveObject()` and the validator/refiner interfaces are unchanged.
+The `void Serialize(TArchive& archive)` method, `SerializeObject()`, `SerializeArray()` and `LoadObject()`/`SaveObject()` are unchanged. Validators and refiners receive the deserialization status (`SerializationResult`) as their second argument; see [Validation of deserialized values](#validation-of-deserialized-values).
 
 ## Error handling and validation
 Keeping loaded data correct: exception handling, field validation, and post-load refinement.
@@ -1620,7 +1620,7 @@ First, let's list what are considered as errors and will throw exception:
  - UTF encoding/decoding errors (can be configured via `UtfEncodingErrorPolicy`)
  - Unsupported UTF encoding
 
-By default, any missed field in the input format (e.g. JSON) is not treated as an error, you can specify a default value using the `Fallback()` refiner or add the `Required()` validator if the field is mandatory.
+By default, any missed field in the input format (e.g. JSON) is not treated as an error, you can specify a default value using the `Fallback()` refiner (it applies to missing or skipped fields, not to an explicit `null`) or add the `Required()` validator if the field is mandatory.
 > [!NOTE]
 > In the previous version 0.80, loading a `null` (e.g. "myValue": null) value into an object or array (e.g. `std::optional<CMyClass>`) would throw an exception with error code `MismatchedTypes` (all archives except MsgPack and CSV).
 
@@ -1694,9 +1694,16 @@ Error messages can contain either descriptive text or localization string identi
 #### Built-in validators
 All validators are declared in the `BitSerializer::Validate` namespace (except `Required`, which is also available in the `BitSerializer` namespace).
 
+> [!IMPORTANT]
+> In version 0.92 `Required()` ensures that the field is present and was not skipped. For nullable-capable targets (`std::optional`, smart pointers, custom nullable types), an explicit `null` passes `Required()`; in version 0.91 it was reported as an error. For targets that cannot store `null` (for example, `int` or `std::string`), `Required()` rejects it. To require both presence and a non-null value, combine `Required()` with `Validate::NotNull()`:
+> ```cpp
+> archive << KeyValue("id", id, Required(), Validate::NotNull());
+> ```
+
 | Signature           | Description   |
 | ------------------- | --------------------- |
-| `Required(errorMessage = "Value is required")` | Ensures the field is present in the source data |
+| `Required(errorMessage = "Value is required")` | Ensures the field is present; an explicit `null` is accepted for nullable-capable targets |
+| `NotNull(errorMessage = "Value must not be null")` | Ensures the field value is not an explicit `null`; absent fields pass |
 | `GreaterThan(threshold, errorMessage = nullptr)` | Validates value > threshold |
 | `GreaterThanOrEqual(threshold, errorMessage = nullptr)` | Validates value >= threshold |
 | `LessThan(threshold, errorMessage = nullptr)` | Validates value < threshold |
@@ -1716,19 +1723,41 @@ All validators are declared in the `BitSerializer::Validate` namespace (except `
 > `MultipleOf` evaluates mixed integral and floating-point values in their common arithmetic type, and mixed-signedness integral values are checked without signed/unsigned conversion, so a floating-point value is not truncated to an integer divisor.
 
 > [!NOTE]
-> Built-in validators also accept nullable values (`std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>`). The value is validated only when it is present; an empty value passes all validators except `Required()`.
+> Built-in validators also accept nullable values (`std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>`). The value is validated only when it is loaded (`SerializationResult::Value`). `Absent`, `Null` and `Skipped` pass all validators except `Required()` and `NotNull()`: `Required()` rejects `Absent` and `Skipped`, and rejects `Null` for non-nullable targets; `NotNull()` rejects only `Null`.
 
 #### Custom validation
 For domain-specific validation logic, you can provide custom lambda validators:
 ```cpp
-archive << KeyValue("NickName", mNickName, [](const std::string& value, bool isLoaded) -> std::optional<std::string> {
-    if (!isLoaded || value.find_first_of(' ') == std::string::npos) {
+archive << KeyValue("NickName", mNickName, [](const std::string& value, SerializationResult result) -> std::optional<std::string> {
+    if (result != SerializationResult::Value || value.find_first_of(' ') == std::string::npos) {
         return std::nullopt;
     }
     return "Nickname must not contain spaces";
 });
 ```
-Custom validators receive the deserialized value and a boolean indicating whether the field was present in the source data, returning an error message when validation fails.
+Custom validators receive the deserialized value and a `SerializationResult` describing the load outcome, returning an error message when validation fails.
+
+#### Migrating validators and refiners
+> [!IMPORTANT]
+> In version 0.92 validators and refiners receive `SerializationResult` instead of `bool isLoaded`:
+> ```cpp
+> // before
+> std::optional<std::string> operator()(const MyType& value, bool isLoaded) const
+> {
+>     if (!isLoaded) return std::nullopt;
+>     // ...
+> }
+>
+> // after
+> std::optional<std::string> operator()(const MyType& value, SerializationResult result) const
+> {
+>     if (result != SerializationResult::Value) return std::nullopt;
+>     // ...
+> }
+> ```
+> The same change applies to refiners: replace the `bool isLoaded` parameter with `SerializationResult result` and process the value only when `result == SerializationResult::Value`.
+>
+> Validators can distinguish `Absent`, `Null`, `Skipped` and `Value`. Built-in validators other than `Required`/`NotNull` and string refiners process only `Value`. `Required()` accepts `Null` for nullable-capable targets and rejects `Absent`/`Skipped`; `NotNull()` rejects `Null`. `Fallback()` applies to `Absent` and `Skipped` and preserves an explicit `Null`. In 0.91 validators were not nullable-aware: the generic `Required` rejected explicit `null` and `Fallback` overwrote it; these nullable-aware validation semantics are new in 0.92.
 
 #### Complete example
 ```cpp
@@ -1747,10 +1776,10 @@ public:
         archive << KeyValue("LastName", mLastName, Required(), Validate::MaxSize(16));
         archive << KeyValue("Email", mEmail, Required(), Validate::Email());
         // Custom validation with lambda
-        archive << KeyValue("NickName", mNickName, [](const std::string& value, bool isLoaded) -> std::optional<std::string>
+        archive << KeyValue("NickName", mNickName, [](const std::string& value, SerializationResult result) -> std::optional<std::string>
         {
-            // Loaded string should has text without spaces or should be NULL
-            if (!isLoaded || value.find_first_of(' ') == std::string::npos) {
+            // Loaded string should contain text without spaces
+            if (result != SerializationResult::Value || value.find_first_of(' ') == std::string::npos) {
                 return std::nullopt;
             }
             return "Nickname must not contain spaces";
@@ -1848,14 +1877,14 @@ Available refiners:
 
 | Refiner                  | Description   |
 | ------------------------ | ------------------------ |
-| `Fallback(defaultValue)` | Provides a default value when the field is missing or null |
+| `Fallback(defaultValue)` | Provides a default value when the field is absent or skipped; an explicit `null` is preserved |
 | `TrimWhitespace()`       | Removes leading and trailing whitespace from strings |
 | `ToLowerCase()`          | Converts ASCII letters to lowercase |
 | `ToUpperCase()`          | Converts ASCII letters to uppercase |
 
 All refiners are declared in the `BitSerializer::Refine` namespace, except `Fallback` which also has alias in the `BitSerializer`.
 It's quite easy to write your own refiner or use a lambda function (similar to validators).
-String refiners also accept nullable values (`std::optional<std::string>`, `std::unique_ptr<std::string>`, `std::shared_ptr<std::string>`); the value is modified only when it was loaded.
+String refiners also accept nullable values (`std::optional<std::string>`, `std::unique_ptr<std::string>`, `std::shared_ptr<std::string>`); the value is modified only when it was loaded (`SerializationResult::Value`).
 
 ### Compile-time format validation
 BitSerializer performs format-specific validation during compilation, catching serialization errors before runtime by verifying your code against the actual constraints of the target output format. This will help you get immediate feedback, ensuring that your serialized data always conforms to the target format specification.

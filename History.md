@@ -8,8 +8,15 @@
     - Applies to named fields (`KeyValue`, `AttributeValue`, `PropertyValue`), not to array elements.
 - Validators and refiners support nullable values (`std::optional`, `std::unique_ptr`, `std::shared_ptr`):
     - A nullable value is unwrapped when loaded; an empty value is skipped.
+    - `Required()` accepts an explicit `null` for nullable-capable targets, but not for non-nullable types.
+    - `Validate::NotNull()` rejects an explicit `null` for any target type.
+    - `Fallback()` applies to absent or skipped fields and preserves an explicit `null`.
 
 ### Breaking changes
+- Validators and refiners receive `SerializationResult`; custom validators and refiners need updating.
+- Nullable validation semantics changed:
+    - `Required()` now accepts an explicit `null` for nullable-capable targets (an error in 0.91).
+    - `Fallback()` no longer overwrites an explicit `null`.
 - `Serialize()`/`SerializeValue()` and archive scopes return `SerializationResult`; custom serializers and archives need updating.
 - `PropertyValue` now resolves nullable values; a string-convertible nullable becomes an XML attribute instead of an element.
 - Comparison validators no longer convert the value to the threshold type; mixed-type operands are compared without truncation or wraparound:

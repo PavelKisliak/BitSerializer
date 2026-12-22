@@ -113,7 +113,7 @@ The low-level `Serialize()`/`SerializeValue()` overloads and archive scopes retu
 
 `std::nullptr_t` loads a present `null` as `Value` (a missing key is still `Absent`); `std::monostate` delegates to `std::nullptr_t`. Raw payloads (`RawPayload`) return `Value` for any present token, including `null`; missing keys return `Absent`.
 
-Archive scopes store their status and expose it via `GetResult()`; `IsOpened()` and `operator bool` are true only for `Value`. `Open*Scope()` methods return `ScopeUnopened<TResult>` (for example `ScopeUnopened<SerializationResult::Absent>{}`) when they cannot open a node; `ScopeUnopened` has no runtime payload and rejects `SerializationResult::Value` at compile time. Every scope constructor must propagate the `ScopeUnopened<TResult>` status it receives. `Detail::Dispatch()` converts the status to `bool isLoaded = (result == SerializationResult::Value)` for validators and refiners.
+Archive scopes store their status and expose it via `GetResult()`; `IsOpened()` and `operator bool` are true only for `Value`. `Open*Scope()` methods return `ScopeUnopened<TResult>` (for example `ScopeUnopened<SerializationResult::Absent>{}`) when they cannot open a node; `ScopeUnopened` has no runtime payload and rejects `SerializationResult::Value` at compile time. Every scope constructor must propagate the `ScopeUnopened<TResult>` status it receives. `Detail::Dispatch()` passes the `SerializationResult` to validators and refiners directly; built-in validators and refiners receive and check that status.
 
 Format-specific behavior:
 
@@ -143,6 +143,7 @@ Example: loading `[null, 5]` into `int[2]` (or `std::vector<int>`) leaves the fi
 
 - `SerializeValue(key, value)` / `Open*Scope(key, ...)` look up the key by name; the order of keys in the archive is irrelevant. Unknown keys are skipped.
 - If the key is missing, the target is left unchanged and the call returns `SerializationResult::Absent`; use `KeyValue(..., Required())` to report a validation error instead.
+- Validators and refiners receive `(value, SerializationResult result)`. `Required()` accepts `Value` and (for nullable-capable targets) `Null`, and rejects `Absent`/`Skipped`; `Validate::NotNull()` rejects `Null`; other built-in validators and string refiners process only `Value`; `Refine::Fallback()` applies to `Absent`/`Skipped` and preserves `Null`.
 - A value with a mismatched type follows `MismatchedTypesPolicy`: `ThrowError` (the default) throws, `Skip` leaves the target unchanged, consumes the key-value pair and returns `SerializationResult::Skipped`.
 - Null values are excluded from `MismatchedTypesPolicy` and are simply skipped (same as in arrays); the call returns `SerializationResult::Null`.
 - Remaining key-value pairs are skipped when the object scope is destroyed, so a partially loaded object does not desynchronize the archive.

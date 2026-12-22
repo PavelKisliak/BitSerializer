@@ -71,6 +71,9 @@ Shared test utilities live in `src/testing_tools/` — reuse them instead of wri
 | `TestMismatchedObjectArrayValue<TArchive>()` | A scalar in place of an object inside an array is skipped and still consumes a slot (object-scope mismatch) |
 | `TestOverflowNumberPolicy<TArchive, Source, Target>(policy)` | Serialize a value near type limits, load into narrower type, verify `OverflowNumberPolicy` |
 | `TestValidationForNamedValues<TArchive, T>()` | Validators (`Required()` etc.) on named fields |
+| `TestValidationStatusesOnMissingField<TArchive>()` | `Required()`, `NotNull()` and `Fallback()` on a missing field (`Absent`) |
+| `TestValidationStatusesOnNull<TArchive>()` | `Required()`, `NotNull()` and `Fallback()` on an explicit `null` (not CSV) |
+| `TestFallbackOnSkippedValue<TArchive>()` | `Fallback()` on a value skipped by `MismatchedTypesPolicy::Skip` |
 | `TestEncodingPolicy<TArchive>(policy)` | UTF encoding error policy on invalid sequences |
 | `TestSkippingObjectValueWhenMismatchKey<TArchive>()` | Mismatched keys must leave target fields untouched |
 | `TestVisitKeysInObjectScope<TArchive>(skipValues=false)` | Visit keys in an object scope |

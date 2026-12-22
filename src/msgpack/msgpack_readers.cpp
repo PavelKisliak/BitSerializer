@@ -305,7 +305,7 @@ namespace
 		throw ParsingException("No more values to read", 0, pos);
 	}
 
-	void HandleMismatchedTypesPolicy(std::string_view inputData, size_t& pos, ValueType actualType, MismatchedTypesPolicy mismatchedTypesPolicy)
+	SerializationResult HandleMismatchedTypesPolicy(std::string_view inputData, size_t& pos, ValueType actualType, MismatchedTypesPolicy mismatchedTypesPolicy)
 	{
 		// Null value is excluded from MismatchedTypesPolicy processing
 		if (actualType != ValueType::Nil && mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
@@ -314,10 +314,11 @@ namespace
 				"The type of target field does not match the value being loaded");
 		}
 		SkipValueImpl(inputData, pos);
+		return actualType == ValueType::Nil ? SerializationResult::Null : SerializationResult::Skipped;
 	}
 
 	template <typename T>
-	bool ReadInteger(std::string_view inputData, size_t& pos, T& outValue, const SerializationOptions& serializationOptions)
+	SerializationResult ReadInteger(std::string_view inputData, size_t& pos, T& outValue, const SerializationOptions& serializationOptions)
 	{
 		if (pos < inputData.size())
 		{
@@ -394,8 +395,7 @@ namespace
 				++pos;
 				return Detail::ConvertByPolicy(1, outValue, serializationOptions.mismatchedTypesPolicy, serializationOptions.overflowNumberPolicy);
 			}
-			HandleMismatchedTypesPolicy(inputData, pos, ByteCodeTable[static_cast<uint_fast8_t>(byteCode)].Type, serializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(inputData, pos, ByteCodeTable[static_cast<uint_fast8_t>(byteCode)].Type, serializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, pos);
 	}
@@ -483,7 +483,7 @@ namespace BitSerializer::MsgPack::Detail
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
-	bool MsgPackStringReader::ReadValue(std::nullptr_t&)
+	SerializationResult MsgPackStringReader::ReadValue(std::nullptr_t&)
 	{
 		if (mPos < mInputData.size())
 		{
@@ -491,66 +491,65 @@ namespace BitSerializer::MsgPack::Detail
 			if (ch == '\xC0')
 			{
 				++mPos;
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
-	bool MsgPackStringReader::ReadValue(bool& value)
+	SerializationResult MsgPackStringReader::ReadValue(bool& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(uint8_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(uint8_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(uint16_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(uint16_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(uint32_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(uint32_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(uint64_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(uint64_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(char& value)
+	SerializationResult MsgPackStringReader::ReadValue(char& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(int8_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(int8_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(int16_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(int16_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(int32_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(int32_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(int64_t& value)
+	SerializationResult MsgPackStringReader::ReadValue(int64_t& value)
 	{
 		return ReadInteger(mInputData, mPos, value, mSerializationOptions);
 	}
 
-	bool MsgPackStringReader::ReadValue(float& value)
+	SerializationResult MsgPackStringReader::ReadValue(float& value)
 	{
 		if (mPos < mInputData.size())
 		{
@@ -561,7 +560,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t buf;
 				GetValue(mInputData, mPos, buf);
 				std::memcpy(&value, &buf, sizeof(uint32_t));
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xCB')
 			{
@@ -573,13 +572,12 @@ namespace BitSerializer::MsgPack::Detail
 				return BitSerializer::Detail::ConvertByPolicy(temp, value, mSerializationOptions.mismatchedTypesPolicy, mSerializationOptions.overflowNumberPolicy);
 			}
 
-			HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
-	bool MsgPackStringReader::ReadValue(double& value)
+	SerializationResult MsgPackStringReader::ReadValue(double& value)
 	{
 		if (mPos < mInputData.size())
 		{
@@ -590,7 +588,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint64_t buf;
 				GetValue(mInputData, mPos, buf);
 				std::memcpy(&value, &buf, sizeof(uint64_t));
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xCA')
 			{
@@ -600,16 +598,15 @@ namespace BitSerializer::MsgPack::Detail
 				float temp;
 				std::memcpy(&temp, &buf, sizeof(uint32_t));
 				value = static_cast<double>(temp);
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
-	bool MsgPackStringReader::ReadValue(std::string_view& value)
+	SerializationResult MsgPackStringReader::ReadValue(std::string_view& value)
 	{
 		if (mPos < mInputData.size())
 		{
@@ -643,22 +640,21 @@ namespace BitSerializer::MsgPack::Detail
 			}
 			else
 			{
-				HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-				return false;
+				return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 			}
 
 			if (mPos + size <= mInputData.size())
 			{
 				value = std::string_view(mInputData.data() + mPos, size);
 				mPos += size;
-				return true;
+				return SerializationResult::Value;
 			}
 			throw ParsingException("Unexpected end of input archive", 0, mPos);
 		}
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
-	bool MsgPackStringReader::ReadValue(BinTimestamp& timestamp)
+	SerializationResult MsgPackStringReader::ReadValue(BinTimestamp& timestamp)
 	{
 		ExtTypeInfo extTypeInfo;
 		if (ReadExtFamilyType(mInputData, mPos, extTypeInfo) && extTypeInfo.ExtTypeCode == '\xFF')
@@ -670,7 +666,7 @@ namespace BitSerializer::MsgPack::Detail
 				GetValue(mInputData, mPos, data32);
 				timestamp.seconds = data32;
 				timestamp.nanoseconds = 0;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (extTypeInfo.Size == 8)
 			{
@@ -678,22 +674,21 @@ namespace BitSerializer::MsgPack::Detail
 				GetValue(mInputData, mPos, data64);
 				timestamp.seconds = static_cast<int64_t>(data64 & 0x00000003FFFFFFFFul);
 				timestamp.nanoseconds = static_cast<int32_t>(data64 >> 34u);
-				return true;
+				return SerializationResult::Value;
 			}
 			if (extTypeInfo.Size == 12)
 			{
 				GetValue(mInputData, mPos, timestamp.seconds);
 				GetValue(mInputData, mPos, timestamp.nanoseconds);
-				return true;
+				return SerializationResult::Value;
 			}
 			throw SerializationException(SerializationErrorCode::ParsingError,
 				"Invalid size of timestamp: " + Convert::ToString(extTypeInfo.Size));
 		}
-		HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-		return false;
+		return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 	}
 
-	bool MsgPackStringReader::ReadValue(MsgPackArchiveTraits::raw_type& value)
+	SerializationResult MsgPackStringReader::ReadValue(MsgPackArchiveTraits::raw_type& value)
 	{
 		const size_t startPos = mPos;
 		SkipValueImpl(mInputData, mPos);
@@ -701,10 +696,10 @@ namespace BitSerializer::MsgPack::Detail
 		auto& bytes = value.Get();
 		bytes.resize(size);
 		std::memcpy(bytes.data(), mInputData.data() + startPos, size);
-		return true;
+		return SerializationResult::Value;
 	}
 
-	bool MsgPackStringReader::ReadArraySize(size_t& arraySize)
+	SerializationResult MsgPackStringReader::ReadArraySize(size_t& arraySize)
 	{
 		if (mPos < mInputData.size())
 		{
@@ -713,7 +708,7 @@ namespace BitSerializer::MsgPack::Detail
 			{
 				++mPos;
 				arraySize = static_cast<uint8_t>(ch) & 0b00001111u;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xDC')
 			{
@@ -721,7 +716,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint16_t sz16;
 				GetValue(mInputData, mPos, sz16);
 				arraySize = sz16;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xDD')
 			{
@@ -729,16 +724,15 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t sz32;
 				GetValue(mInputData, mPos, sz32);
 				arraySize = sz32;
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
-	bool MsgPackStringReader::ReadMapSize(size_t& mapSize)
+	SerializationResult MsgPackStringReader::ReadMapSize(size_t& mapSize)
 	{
 		if (mPos < mInputData.size())
 		{
@@ -747,7 +741,7 @@ namespace BitSerializer::MsgPack::Detail
 			{
 				++mPos;
 				mapSize = static_cast<uint8_t>(ch) & 0b00001111u;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xDE')
 			{
@@ -755,7 +749,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint16_t sz16;
 				GetValue(mInputData, mPos, sz16);
 				mapSize = sz16;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xDF')
 			{
@@ -763,16 +757,15 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t sz32;
 				GetValue(mInputData, mPos, sz32);
 				mapSize = sz32;
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
-	bool MsgPackStringReader::ReadBinarySize(size_t& binarySize)
+	SerializationResult MsgPackStringReader::ReadBinarySize(size_t& binarySize)
 	{
 		if (mPos < mInputData.size())
 		{
@@ -783,7 +776,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint8_t sz8;
 				GetValue(mInputData, mPos, sz8);
 				binarySize = sz8;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xC5')
 			{
@@ -791,7 +784,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint16_t sz16;
 				GetValue(mInputData, mPos, sz16);
 				binarySize = sz16;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (ch == '\xC6')
 			{
@@ -799,10 +792,9 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t sz32;
 				GetValue(mInputData, mPos, sz32);
 				binarySize = sz32;
-				return true;
+				return SerializationResult::Value;
 			}
-			HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mInputData, mPos, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mPos);
 	}
@@ -925,7 +917,7 @@ namespace
 		throw ParsingException("No more values to read", 0, binaryStreamReader.GetPosition());
 	}
 
-	void HandleMismatchedTypesPolicy(Detail::BinaryStreamReader& binaryStreamReader, ValueType actualType, MismatchedTypesPolicy mismatchedTypesPolicy)
+	SerializationResult HandleMismatchedTypesPolicy(Detail::BinaryStreamReader& binaryStreamReader, ValueType actualType, MismatchedTypesPolicy mismatchedTypesPolicy)
 	{
 		// Null value is excluded from MismatchedTypesPolicy processing
 		if (actualType != ValueType::Nil && mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
@@ -934,10 +926,11 @@ namespace
 				"The type of target field does not match the value being loaded");
 		}
 		SkipValueImpl(binaryStreamReader);
+		return actualType == ValueType::Nil ? SerializationResult::Null : SerializationResult::Skipped;
 	}
 
 	template <typename T>
-	bool ReadInteger(Detail::BinaryStreamReader& binaryStreamReader, T& outValue, const SerializationOptions& serializationOptions)
+	SerializationResult ReadInteger(Detail::BinaryStreamReader& binaryStreamReader, T& outValue, const SerializationOptions& serializationOptions)
 	{
 		if (const auto optByteCode = binaryStreamReader.PeekByte())
 		{
@@ -1014,8 +1007,7 @@ namespace
 				binaryStreamReader.GotoNextByte();
 				return Detail::ConvertByPolicy(1, outValue, serializationOptions.mismatchedTypesPolicy, serializationOptions.overflowNumberPolicy);
 			}
-			HandleMismatchedTypesPolicy(binaryStreamReader, ByteCodeTable[byteCode].Type, serializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(binaryStreamReader, ByteCodeTable[byteCode].Type, serializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, binaryStreamReader.GetPosition());
 	}
@@ -1096,72 +1088,71 @@ namespace BitSerializer::MsgPack::Detail
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}
 
-	bool MsgPackStreamReader::ReadValue(std::nullptr_t&)
+	SerializationResult MsgPackStreamReader::ReadValue(std::nullptr_t&)
 	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
 			if (byteCode.value() == '\xC0')
 			{
 				mBinaryStreamReader.GotoNextByte();
-				return true;
+				return SerializationResult::Value;
 			}
-			HandleMismatchedTypesPolicy(mBinaryStreamReader, ByteCodeTable[static_cast<uint8_t>(*byteCode)].Type, mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mBinaryStreamReader, ByteCodeTable[static_cast<uint8_t>(*byteCode)].Type, mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}
 
-	bool MsgPackStreamReader::ReadValue(bool& value)
+	SerializationResult MsgPackStreamReader::ReadValue(bool& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(uint8_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(uint8_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(uint16_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(uint16_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(uint32_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(uint32_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(uint64_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(uint64_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(char& value)
+	SerializationResult MsgPackStreamReader::ReadValue(char& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(int8_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(int8_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(int16_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(int16_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(int32_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(int32_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(int64_t& value)
+	SerializationResult MsgPackStreamReader::ReadValue(int64_t& value)
 	{
 		return ReadInteger(mBinaryStreamReader, value, mSerializationOptions);
 	}
 
-	bool MsgPackStreamReader::ReadValue(float& value)
+	SerializationResult MsgPackStreamReader::ReadValue(float& value)
 	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
@@ -1171,7 +1162,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t buf;
 				GetValue(mBinaryStreamReader, buf);
 				std::memcpy(&value, &buf, sizeof(uint32_t));
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xCB')
 			{
@@ -1183,13 +1174,12 @@ namespace BitSerializer::MsgPack::Detail
 				return BitSerializer::Detail::ConvertByPolicy(temp, value, mSerializationOptions.mismatchedTypesPolicy, mSerializationOptions.overflowNumberPolicy);
 			}
 
-			HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}
 
-	bool MsgPackStreamReader::ReadValue(double& value)
+	SerializationResult MsgPackStreamReader::ReadValue(double& value)
 	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
@@ -1199,7 +1189,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint64_t buf;
 				GetValue(mBinaryStreamReader, buf);
 				std::memcpy(&value, &buf, sizeof(uint64_t));
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xCA')
 			{
@@ -1209,16 +1199,15 @@ namespace BitSerializer::MsgPack::Detail
 				float temp;
 				std::memcpy(&temp, &buf, sizeof(uint32_t));
 				value = static_cast<double>(temp);
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}
 
-	bool MsgPackStreamReader::ReadValue(std::string_view& value)
+	SerializationResult MsgPackStreamReader::ReadValue(std::string_view& value)
 	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
@@ -1251,8 +1240,7 @@ namespace BitSerializer::MsgPack::Detail
 			}
 			else
 			{
-				HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-				return false;
+				return HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 			}
 
 			mBuffer.clear();
@@ -1270,12 +1258,12 @@ namespace BitSerializer::MsgPack::Detail
 				}
 			}
 			value = mBuffer;
-			return true;
+			return SerializationResult::Value;
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}
 
-	bool MsgPackStreamReader::ReadValue(BinTimestamp& timestamp)
+	SerializationResult MsgPackStreamReader::ReadValue(BinTimestamp& timestamp)
 	{
 		ExtTypeInfo extTypeInfo;
 		if (ReadExtFamilyType(mBinaryStreamReader, extTypeInfo) && extTypeInfo.ExtTypeCode == '\xFF')
@@ -1287,7 +1275,7 @@ namespace BitSerializer::MsgPack::Detail
 				GetValue(mBinaryStreamReader, data32);
 				timestamp.seconds = data32;
 				timestamp.nanoseconds = 0;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (extTypeInfo.Size == 8)
 			{
@@ -1295,22 +1283,21 @@ namespace BitSerializer::MsgPack::Detail
 				GetValue(mBinaryStreamReader, data64);
 				timestamp.seconds = static_cast<int64_t>(data64 & 0x00000003FFFFFFFFul);
 				timestamp.nanoseconds = static_cast<int32_t>(data64 >> 34u);
-				return true;
+				return SerializationResult::Value;
 			}
 			if (extTypeInfo.Size == 12)
 			{
 				GetValue(mBinaryStreamReader, timestamp.seconds);
 				GetValue(mBinaryStreamReader, timestamp.nanoseconds);
-				return true;
+				return SerializationResult::Value;
 			}
 			throw SerializationException(SerializationErrorCode::ParsingError,
 				"Invalid size of timestamp: " + Convert::ToString(extTypeInfo.Size));
 		}
-		HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-		return false;
+		return HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 	}
 
-	bool MsgPackStreamReader::ReadValue(MsgPackArchiveTraits::raw_type& value)
+	SerializationResult MsgPackStreamReader::ReadValue(MsgPackArchiveTraits::raw_type& value)
 	{
 		const size_t startPos = mBinaryStreamReader.GetPosition();
 		SkipValueImpl(mBinaryStreamReader);
@@ -1340,10 +1327,10 @@ namespace BitSerializer::MsgPack::Detail
 				throw ParsingException("Unexpected end of input archive", 0, mBinaryStreamReader.GetPosition());
 			}
 		}
-		return true;
+		return SerializationResult::Value;
 	}
 
-	bool MsgPackStreamReader::ReadArraySize(size_t& arraySize)
+	SerializationResult MsgPackStreamReader::ReadArraySize(size_t& arraySize)
 	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
@@ -1351,7 +1338,7 @@ namespace BitSerializer::MsgPack::Detail
 			{
 				mBinaryStreamReader.GotoNextByte();
 				arraySize = static_cast<uint8_t>(*byteCode) & 0b00001111u;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xDC')
 			{
@@ -1359,7 +1346,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint16_t sz16;
 				GetValue(mBinaryStreamReader, sz16);
 				arraySize = sz16;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xDD')
 			{
@@ -1367,16 +1354,15 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t sz32;
 				GetValue(mBinaryStreamReader, sz32);
 				arraySize = sz32;
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}
 
-	bool MsgPackStreamReader::ReadMapSize(size_t& mapSize)
+	SerializationResult MsgPackStreamReader::ReadMapSize(size_t& mapSize)
 	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
@@ -1384,7 +1370,7 @@ namespace BitSerializer::MsgPack::Detail
 			{
 				mBinaryStreamReader.GotoNextByte();
 				mapSize = static_cast<uint8_t>(*byteCode) & 0b00001111u;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xDE')
 			{
@@ -1392,7 +1378,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint16_t sz16;
 				GetValue(mBinaryStreamReader, sz16);
 				mapSize = sz16;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xDF')
 			{
@@ -1400,16 +1386,15 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t sz32;
 				GetValue(mBinaryStreamReader, sz32);
 				mapSize = sz32;
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}
 
-	bool MsgPackStreamReader::ReadBinarySize(size_t& binarySize)
+	SerializationResult MsgPackStreamReader::ReadBinarySize(size_t& binarySize)
 	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
@@ -1419,7 +1404,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint8_t sz8;
 				GetValue(mBinaryStreamReader, sz8);
 				binarySize = sz8;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xC5')
 			{
@@ -1427,7 +1412,7 @@ namespace BitSerializer::MsgPack::Detail
 				uint16_t sz16;
 				GetValue(mBinaryStreamReader, sz16);
 				binarySize = sz16;
-				return true;
+				return SerializationResult::Value;
 			}
 			if (*byteCode == '\xC6')
 			{
@@ -1435,11 +1420,10 @@ namespace BitSerializer::MsgPack::Detail
 				uint32_t sz32;
 				GetValue(mBinaryStreamReader, sz32);
 				binarySize = sz32;
-				return true;
+				return SerializationResult::Value;
 			}
 
-			HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
-			return false;
+			return HandleMismatchedTypesPolicy(mBinaryStreamReader, ReadValueType(), mSerializationOptions.mismatchedTypesPolicy);
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());
 	}

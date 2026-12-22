@@ -236,46 +236,45 @@ public:
 	[[nodiscard]] virtual bool IsEnd() const = 0;
 
 	template <typename T>
-	bool ReadValue(T& value)
+	SerializationResult ReadValue(T& value)
 	{
 		// Some integer types do not have a fixed-size convertible representation
 		static_assert(!std::is_same_v<compatible_fixed_t<T>, void>);
 		compatible_fixed_t<T> temp;
-		if (ReadValue(temp))
-		{
+		const auto result = ReadValue(temp);
+		if (result == SerializationResult::Value) {
 			value = static_cast<T>(temp);
-			return true;
 		}
-		return false;
+		return result;
 	}
 
-	virtual bool ReadValue(std::nullptr_t&) = 0;
-	virtual bool ReadValue(bool& value) = 0;
+	virtual SerializationResult ReadValue(std::nullptr_t&) = 0;
+	virtual SerializationResult ReadValue(bool& value) = 0;
 
-	virtual bool ReadValue(uint8_t& value) = 0;
-	virtual bool ReadValue(uint16_t& value) = 0;
-	virtual bool ReadValue(uint32_t& value) = 0;
-	virtual bool ReadValue(uint64_t& value) = 0;
+	virtual SerializationResult ReadValue(uint8_t& value) = 0;
+	virtual SerializationResult ReadValue(uint16_t& value) = 0;
+	virtual SerializationResult ReadValue(uint32_t& value) = 0;
+	virtual SerializationResult ReadValue(uint64_t& value) = 0;
 
-	virtual bool ReadValue(char& value) = 0;
-	virtual bool ReadValue(int8_t& value) = 0;
-	virtual bool ReadValue(int16_t& value) = 0;
-	virtual bool ReadValue(int32_t& value) = 0;
-	virtual bool ReadValue(int64_t& value) = 0;
+	virtual SerializationResult ReadValue(char& value) = 0;
+	virtual SerializationResult ReadValue(int8_t& value) = 0;
+	virtual SerializationResult ReadValue(int16_t& value) = 0;
+	virtual SerializationResult ReadValue(int32_t& value) = 0;
+	virtual SerializationResult ReadValue(int64_t& value) = 0;
 
-	virtual bool ReadValue(float& value) = 0;
-	virtual bool ReadValue(double& value) = 0;
+	virtual SerializationResult ReadValue(float& value) = 0;
+	virtual SerializationResult ReadValue(double& value) = 0;
 
-	virtual bool ReadValue(std::string_view& value) = 0;
+	virtual SerializationResult ReadValue(std::string_view& value) = 0;
 
-	virtual bool ReadValue(BinTimestamp& timestamp) = 0;
+	virtual SerializationResult ReadValue(BinTimestamp& timestamp) = 0;
 
-	virtual bool ReadValue(MsgPackArchiveTraits::raw_type& value) = 0;
+	virtual SerializationResult ReadValue(MsgPackArchiveTraits::raw_type& value) = 0;
 
-	virtual bool ReadArraySize(size_t& arraySize) = 0;
-	virtual bool ReadMapSize(size_t& mapSize) = 0;
+	virtual SerializationResult ReadArraySize(size_t& arraySize) = 0;
+	virtual SerializationResult ReadMapSize(size_t& mapSize) = 0;
 
-	virtual bool ReadBinarySize(size_t& binarySize) = 0;
+	virtual SerializationResult ReadBinarySize(size_t& binarySize) = 0;
 	virtual char ReadBinary() = 0;
 
 	virtual void SkipValue() = 0;
@@ -301,7 +300,7 @@ public:
 	{ }
 
 	template <typename T, std::enable_if_t<std::is_same_v<T, char> || std::is_same_v<T, signed char> || std::is_same_v<T, unsigned char>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		if (mIndex == mSize)
 		{
@@ -310,7 +309,7 @@ public:
 
 		mMsgPackWriter->WriteBinary(static_cast<char>(value));
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 private:
@@ -334,12 +333,12 @@ public:
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, std::string_view> || std::is_same_v<T, BinTimestamp> || std::is_same_v<T, raw_type>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		CheckEnd();
 		mMsgPackWriter->WriteValue(value);
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 	[[nodiscard]] MsgPackWriteArrayScope OpenArrayScope(size_t arraySize)
@@ -389,13 +388,13 @@ public:
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, string_view_type> || std::is_same_v<T, BinTimestamp> || std::is_same_v<T, raw_type>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		CheckEnd();
 		WriteKey(key);
 		mMsgPackWriter->WriteValue(value);
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 	template <typename TKey>
@@ -489,10 +488,10 @@ public:
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, string_view_type> || std::is_same_v<T, BinTimestamp> || std::is_same_v<T, raw_type>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		mMsgPackWriter->WriteValue(value);
-		return true;
+		return SerializationResult::Value;
 	}
 
 	[[nodiscard]] MsgPackWriteArrayScope OpenArrayScope(size_t arraySize) const
@@ -577,9 +576,10 @@ public:
 		, mSize(arraySize)
 	{ }
 
-	MsgPackReadBinaryScope(ScopeUnopened, SerializationContext& serializationContext) noexcept
+	template <SerializationResult TResult>
+	MsgPackReadBinaryScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
 		: MsgPackReadScopeBase(nullptr)
-		, ArchiveScope<SerializeMode::Load>(serializationContext, ScopeUnopened{})
+		, ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mMsgPackReader(nullptr)
 		, mSize(0)
 	{ }
@@ -596,12 +596,12 @@ public:
 	}
 
 	template <typename T, std::enable_if_t<std::is_same_v<T, char> || std::is_same_v<T, signed char> || std::is_same_v<T, unsigned char>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		CheckEnd();
 		value = static_cast<T>(mMsgPackReader->ReadBinary());
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 	/**
@@ -647,9 +647,10 @@ public:
 		, mSize(arraySize)
 	{ }
 
-	MsgPackReadArrayScope(ScopeUnopened, SerializationContext& serializationContext) noexcept
+	template <SerializationResult TResult>
+	MsgPackReadArrayScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
 		: MsgPackReadScopeBase(nullptr)
-		, ArchiveScope<SerializeMode::Load>(serializationContext, ScopeUnopened{})
+		, ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mMsgPackReader(nullptr)
 		, mSize(0)
 	{ }
@@ -667,7 +668,7 @@ public:
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, string_view_type> || std::is_same_v<T, BinTimestamp> || std::is_same_v<T, raw_type>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		CheckEnd();
 		++mIndex;
@@ -693,13 +694,16 @@ public:
 	[[nodiscard]] MsgPackReadArrayScope OpenArrayScope(size_t)
 	{
 		CheckEnd();
-		if (size_t sz = 0; mMsgPackReader->ReadArraySize(sz))
-		{
-			++mIndex;
+		size_t sz = 0;
+		const auto result = mMsgPackReader->ReadArraySize(sz);
+		++mIndex;
+		if (result == SerializationResult::Value) {
 			return {sz, mMsgPackReader, GetContext(), this};
 		}
-		++mIndex;
-		return {ScopeUnopened{}, GetContext()};
+		if (result == SerializationResult::Null) {
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 	[[nodiscard]] MsgPackReadObjectScope OpenObjectScope(size_t);
@@ -709,14 +713,27 @@ public:
 		CheckEnd();
 		// Probe the type first: the value is not consumed when it isn't a binary array,
 		// so the caller can still fall back to reading it as an array of chars.
-		if (mMsgPackReader->ReadValueType() == ValueType::BinaryArray)
+		const auto valueType = mMsgPackReader->ReadValueType();
+		if (valueType == ValueType::BinaryArray)
 		{
-			if (size_t sz = 0; mMsgPackReader->ReadBinarySize(sz)) {
-				++mIndex;
+			size_t sz = 0;
+			const auto result = mMsgPackReader->ReadBinarySize(sz);
+			++mIndex;
+			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext(), this};
 			}
+			if (result == SerializationResult::Null) {
+				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+			}
+			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (valueType == ValueType::Nil)
+		{
+			mMsgPackReader->SkipValue();
+			++mIndex;
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 private:
@@ -747,9 +764,10 @@ public:
 		, mSize(mapSize)
 	{ }
 
-	MsgPackReadObjectScope(ScopeUnopened, SerializationContext& serializationContext) noexcept
+	template <SerializationResult TResult>
+	MsgPackReadObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
 		: MsgPackReadScopeBase(nullptr)
-		, ArchiveScope<SerializeMode::Load>(serializationContext, ScopeUnopened{})
+		, ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mMsgPackReader(nullptr)
 		, mStartPos(0)
 		, mSize(0)
@@ -822,7 +840,7 @@ public:
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_fundamental_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, string_view_type> || std::is_same_v<T, BinTimestamp> || std::is_same_v<T, raw_type>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if (FindValueByKey(key))
 		{
@@ -830,7 +848,7 @@ public:
 			++mIndex;
 			return mMsgPackReader->ReadValue(value);
 		}
-		return false;
+		return SerializationResult::Absent;
 	}
 
 	template <typename TKey>
@@ -838,12 +856,18 @@ public:
 	{
 		if (FindValueByKey(key))
 		{
-			if (size_t sz = 0; mMsgPackReader->ReadArraySize(sz)) {
+			size_t sz = 0;
+			const auto result = mMsgPackReader->ReadArraySize(sz);
+			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext(), this};
 			}
 			OnFinishChildScope();
+			if (result == SerializationResult::Null) {
+				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+			}
+			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
 
 	template <typename TKey>
@@ -851,12 +875,18 @@ public:
 	{
 		if (FindValueByKey(key))
 		{
-			if (size_t sz = 0; mMsgPackReader->ReadMapSize(sz)) {
+			size_t sz = 0;
+			const auto result = mMsgPackReader->ReadMapSize(sz);
+			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext(), this};
 			}
 			OnFinishChildScope();
+			if (result == SerializationResult::Null) {
+				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+			}
+			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
 
 	template <typename TKey>
@@ -866,15 +896,29 @@ public:
 		{
 			// Probe the type first: when the value isn't a binary array it is left unconsumed,
 			// so the caller can still fall back to reading it as an array of chars.
-			if (mMsgPackReader->ReadValueType() == ValueType::BinaryArray)
+			const auto valueType = mMsgPackReader->ReadValueType();
+			if (valueType == ValueType::BinaryArray)
 			{
-				if (size_t sz = 0; mMsgPackReader->ReadBinarySize(sz)) {
+				size_t sz = 0;
+				const auto result = mMsgPackReader->ReadBinarySize(sz);
+				if (result == SerializationResult::Value) {
 					return {sz, mMsgPackReader, GetContext(), this};
 				}
 				OnFinishChildScope();
+				if (result == SerializationResult::Null) {
+					return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+				}
+				return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 			}
+			if (valueType == ValueType::Nil)
+			{
+				mMsgPackReader->SkipValue();
+				OnFinishChildScope();
+				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+			}
+			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
 
 	void OnFinishChildScope() override
@@ -890,32 +934,32 @@ private:
 		switch (mMsgPackReader->ReadValueType())
 		{
 		case ValueType::String:
-			if (auto& ref = mCurrentKey.GetValueRef<std::string_view>(); mMsgPackReader->ReadValue(ref)) {
+			if (auto& ref = mCurrentKey.GetValueRef<std::string_view>(); mMsgPackReader->ReadValue(ref) == SerializationResult::Value) {
 				callback(ref);
 			}
 			break;
 		case ValueType::UnsignedInteger:
-			if (auto& ref = mCurrentKey.GetValueRef<uint64_t>(); mMsgPackReader->ReadValue(ref)) {
+			if (auto& ref = mCurrentKey.GetValueRef<uint64_t>(); mMsgPackReader->ReadValue(ref) == SerializationResult::Value) {
 				callback(ref);
 			}
 			break;
 		case ValueType::SignedInteger:
-			if (auto& ref = mCurrentKey.GetValueRef<int64_t>(); mMsgPackReader->ReadValue(ref)) {
+			if (auto& ref = mCurrentKey.GetValueRef<int64_t>(); mMsgPackReader->ReadValue(ref) == SerializationResult::Value) {
 				callback(ref);
 			}
 			break;
 		case ValueType::Double:
-			if (auto& ref = mCurrentKey.GetValueRef<double>(); mMsgPackReader->ReadValue(ref)) {
+			if (auto& ref = mCurrentKey.GetValueRef<double>(); mMsgPackReader->ReadValue(ref) == SerializationResult::Value) {
 				callback(ref);
 			}
 			break;
 		case ValueType::Float:
-			if (auto& ref = mCurrentKey.GetValueRef<float>(); mMsgPackReader->ReadValue(ref)) {
+			if (auto& ref = mCurrentKey.GetValueRef<float>(); mMsgPackReader->ReadValue(ref) == SerializationResult::Value) {
 				return callback(ref);
 			}
 			break;
 		case ValueType::Timestamp:
-			if (auto& ref = mCurrentKey.GetValueRef<BinTimestamp>(); mMsgPackReader->ReadValue(ref)) {
+			if (auto& ref = mCurrentKey.GetValueRef<BinTimestamp>(); mMsgPackReader->ReadValue(ref) == SerializationResult::Value) {
 				return callback(ref);
 			}
 			break;
@@ -973,13 +1017,17 @@ private:
 inline MsgPackReadObjectScope MsgPackReadArrayScope::OpenObjectScope(size_t)
 {
 	CheckEnd();
-	if (size_t sz = 0; mMsgPackReader->ReadMapSize(sz))
+	size_t sz = 0;
+	const auto result = mMsgPackReader->ReadMapSize(sz);
+	++mIndex;
+	if (result == SerializationResult::Value)
 	{
-		++mIndex;
 		return {sz, mMsgPackReader, GetContext(), this};
 	}
-	++mIndex;
-	return {ScopeUnopened{}, GetContext()};
+	if (result == SerializationResult::Null) {
+		return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+	}
+	return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 }
 
 
@@ -1003,38 +1051,60 @@ public:
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, string_view_type> || std::is_same_v<T, BinTimestamp> || std::is_same_v<T, raw_type>, int> = 0>
-	bool SerializeValue(T& value) const
+	SerializationResult SerializeValue(T& value) const
 	{
 		return mMsgPackReader->ReadValue(value);
 	}
 
 	[[nodiscard]] MsgPackReadArrayScope OpenArrayScope(size_t) const
 	{
-		if (size_t sz = 0; mMsgPackReader->ReadArraySize(sz)) {
+		size_t sz = 0;
+		const auto result = mMsgPackReader->ReadArraySize(sz);
+		if (result == SerializationResult::Value) {
 			return {sz, mMsgPackReader, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (result == SerializationResult::Null) {
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 	[[nodiscard]] MsgPackReadObjectScope OpenObjectScope(size_t) const
 	{
-		if (size_t sz = 0; mMsgPackReader->ReadMapSize(sz)) {
+		size_t sz = 0;
+		const auto result = mMsgPackReader->ReadMapSize(sz);
+		if (result == SerializationResult::Value) {
 			return {sz, mMsgPackReader, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (result == SerializationResult::Null) {
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 	[[nodiscard]] MsgPackReadBinaryScope OpenBinaryScope(size_t) const
 	{
 		// Probe the type first: the value is not consumed when it isn't a binary array,
 		// so the caller can still fall back to reading it as an array of chars.
-		if (mMsgPackReader->ReadValueType() == ValueType::BinaryArray)
+		const auto valueType = mMsgPackReader->ReadValueType();
+		if (valueType == ValueType::BinaryArray)
 		{
-			if (size_t sz = 0; mMsgPackReader->ReadBinarySize(sz)) {
+			size_t sz = 0;
+			const auto result = mMsgPackReader->ReadBinarySize(sz);
+			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext()};
 			}
+			if (result == SerializationResult::Null) {
+				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+			}
+			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (valueType == ValueType::Nil)
+		{
+			mMsgPackReader->SkipValue();
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 	static constexpr void Finalize() noexcept { /* Not required */ }

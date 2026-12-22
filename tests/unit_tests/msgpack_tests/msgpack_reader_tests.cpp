@@ -46,7 +46,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadNil)
 {
 	this->PrepareReader("\xC0");
 	std::nullptr_t value{};
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 }
 
 TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonNilToNull)
@@ -58,7 +58,38 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonNilToNu
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(nilValue));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(nilValue));
+	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
+}
+
+TYPED_TEST(MsgPackReaderTest, ShouldReadNilIntoNonNullTargetShouldReturnNull)
+{
+	int value = 42;
+	this->PrepareReader("\xC0");
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(42, value);
+	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
+
+	this->PrepareReader("\xC0\x05");
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mMsgPackReader->ReadValue(value));
+	EXPECT_FALSE(this->mMsgPackReader->IsEnd());
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(5, value);
+}
+
+TYPED_TEST(MsgPackReaderTest, ShouldReadNilAsNullForSizes)
+{
+	size_t size = 0;
+	this->PrepareReader("\xC0");
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mMsgPackReader->ReadArraySize(size));
+	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
+
+	this->PrepareReader("\xC0");
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mMsgPackReader->ReadMapSize(size));
+	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
+
+	this->PrepareReader("\xC0");
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mMsgPackReader->ReadBinarySize(size));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -66,10 +97,10 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadBoolean)
 {
 	this->PrepareReader("\xC3\xC2");
 	bool value = false;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(true, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(false, value);
 }
 
@@ -84,7 +115,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBooleanWhenPolicyIsSkip)
 {
 	this->PrepareReader("\xC3", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -97,16 +128,16 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt8Fix)
 	this->PrepareReader({ '\xE0', '\x09', '\x20', '\x7F' });
 	int8_t value = -1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-32, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(9, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(32, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(127, value);
 }
 
@@ -115,13 +146,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt8Fix)
 	this->PrepareReader({ '\x00', '\x20', '\x7F' });
 	uint8_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x20, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x7F, value);
 }
 
@@ -134,13 +165,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt8)
 		});
 	int8_t value = -1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int8_t>::min(), value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-50, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int8_t>::max(), value);
 }
 
@@ -153,13 +184,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt8)
 		});
 	uint8_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x80, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xC1, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint8_t>::max(), value);
 }
 
@@ -175,22 +206,22 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt8FromLongerType)
 		});
 	int8_t value = -1;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-50, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-49, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-48, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x6F, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x7F, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x5F, value);
 }
 
@@ -204,16 +235,16 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt8FromLongerType)
 		});
 	uint8_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x20, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x6F, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xCF, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xFF, value);
 }
 
@@ -226,13 +257,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt16)
 		});
 	int16_t value = -1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int16_t>::min(), value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-24445, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int16_t>::max(), value);
 }
 
@@ -245,13 +276,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt16)
 		});
 	uint16_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x4080, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xCAFE, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint16_t>::max(), value);
 }
 
@@ -265,16 +296,16 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt16FromLongerType)
 		});
 	int16_t value = -1;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-49, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-48, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x7F, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x105F, value);
 }
 
@@ -288,16 +319,16 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt16FromLongerType)
 		});
 	uint16_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x6F, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x6F, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xCF, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xFAAF, value);
 }
 
@@ -310,13 +341,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt32)
 		});
 	int32_t value = -1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int32_t>::min(), value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-1602027520, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int32_t>::max(), value);
 }
 
@@ -329,13 +360,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt32)
 		});
 	uint32_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x40802010U, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xCAFE2030U, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint32_t>::max(), value);
 }
 
@@ -347,10 +378,10 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt32FromLongerType)
 		});
 	int32_t value = -1;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-48, value);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x50907F, value);
 }
 
@@ -362,10 +393,10 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt32FromLongerType)
 		});
 	uint32_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x806FU, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0x7080CFU, value);
 }
 
@@ -377,10 +408,10 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadInt64)
 		});
 	int64_t value = -1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int64_t>::min(), value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int64_t>::max(), value);
 }
 
@@ -392,10 +423,10 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadUInt64)
 		});
 	uint64_t value = 1;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xA090807060504030UL, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint64_t>::max(), value);
 }
 
@@ -404,10 +435,10 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadIntFromBoolean)
 	this->PrepareReader({ '\xC2', '\xC3' } );
 	int value = 100;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0, value);
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(1, value);
 }
 
@@ -423,7 +454,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt32WhenPolicyIsSkip)
 	this->PrepareReader({ '\xD2', '\x80', '\x00', '\x00', '\x00' },
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -439,7 +470,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt16OverflowWhenPolicyIsSkip)
 {
 	this->PrepareReader({ '\xD2', '\x80', '\x00', '\x00', '\x00' }, BitSerializer::OverflowNumberPolicy::Skip);
 	int16_t shortInt = 0x1020;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(shortInt));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(shortInt));
 	EXPECT_EQ(0x1020, shortInt);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -452,7 +483,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadFloat)
 	this->PrepareReader("\xCA\x40\x48\xF5\xC3");
 	float value{};
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_FLOAT_EQ(3.14f, value);
 }
 
@@ -461,7 +492,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadDouble)
 	this->PrepareReader("\xCB\x40\x09\x21\xFB\x54\x52\x45\x50");
 	double value{};
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_DOUBLE_EQ(3.141592654, value);
 }
 
@@ -470,7 +501,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadDoubleFromFloat)
 	this->PrepareReader("\xCA\x40\x48\xF5\xC3");
 	double value = false;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_FLOAT_EQ(3.14f, static_cast<float>(value));		// Cast back to float for able to compare
 }
 
@@ -480,7 +511,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadFloatFromDouble)
 	this->PrepareReader(EncodeIntegralValue('\xCB', doubleBits));
 
 	float value = 0.f;
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_FLOAT_EQ(3.5f, value);
 }
 
@@ -496,7 +527,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFloatWhenPolicyIsSkip)
 	this->PrepareReader("\xCA\x40\x48\xF5\xC3",
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -513,7 +544,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipDoubleWhenPolicyIsSkip)
 	this->PrepareReader("\xCB\x40\x09\x21\xFB\x54\x52\x45\x50",
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -527,7 +558,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonFloatVa
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -540,7 +571,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonDoubleV
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -553,7 +584,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadStringWithFixedSize)
 	this->PrepareReader(MakeStringFromSequence(expectedStr.size() | 0b10100000) + expectedStr);
 
 	std::string_view actualStr;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	EXPECT_EQ(expectedStr, actualStr);
 }
 
@@ -562,7 +593,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadStringWhenEmptySize)
 	this->PrepareReader(MakeStringFromSequence(0b10100000));
 
 	std::string_view actualStr = "123";
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	EXPECT_EQ("", actualStr);
 }
 
@@ -572,7 +603,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadStringWhenSizeFitToUint8)
 	this->PrepareReader(std::string({ '\xD9', '\xFF' }) + expectedStr);
 
 	std::string_view actualStr;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	EXPECT_EQ(expectedStr, actualStr);
 }
 
@@ -582,7 +613,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadStringWhenSizeFitToUint16)
 	this->PrepareReader(std::string({ '\xDA', '\xFF', '\xFF' }) + expectedStr);
 
 	std::string_view actualStr;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	ASSERT_EQ(expectedStr.size(), actualStr.size());
 	EXPECT_EQ(std::hash<std::string>()(expectedStr), std::hash<std::string_view>()(actualStr));
 }
@@ -593,7 +624,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadStringWhenSizeFitToUint32)
 	this->PrepareReader(std::string({ '\xDB', '\x00', '\x01', '\x00', '\x02' }) + expectedStr);
 
 	std::string_view actualStr;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	ASSERT_EQ(expectedStr.size(), actualStr.size());
 	EXPECT_EQ(std::hash<std::string>()(expectedStr), std::hash<std::string_view>()(actualStr));
 }
@@ -629,7 +660,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipStringWhenPolicyIsSkip)
 	this->PrepareReader(std::string({ '\xD9', '\xFF' }) + testStr,
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -642,7 +673,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadArrayWithFixedSize)
 	this->PrepareReader(MakeStringFromSequence(0b10011111));
 	size_t size = 0;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(15U, size);
 }
 
@@ -651,7 +682,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadArrayWithEmptySize)
 	this->PrepareReader(MakeStringFromSequence(0b10010000));
 	size_t size = 100;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(0U, size);
 }
 
@@ -664,13 +695,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadArrayWhenSizeFitToUint16)
 		});
 	size_t size = 0;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(std::numeric_limits<uint16_t>::max(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(std::numeric_limits<uint16_t>::min(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(0x4000U, size);
 }
 
@@ -683,13 +714,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadArrayWhenSizeFitToUint32)
 		});
 	size_t size = 0;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(std::numeric_limits<uint32_t>::max(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(std::numeric_limits<uint32_t>::min(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadArraySize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_EQ(0x40302010U, size);
 }
 
@@ -702,7 +733,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadArraySizeF
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadArraySize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -718,7 +749,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedArrayWhenPolicyIsSkip)
 	this->PrepareReader(MakeStringFromSequence(0b10010010, '\xC2', '\xC3'),
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -731,7 +762,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadBinaryArrayWhenEmptySize)
 	this->PrepareReader({ '\xC4', '\x0' });
 
 	size_t actualSize = 3;
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(actualSize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(actualSize));
 	EXPECT_EQ(0U, actualSize);
 }
 
@@ -742,7 +773,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadBinaryArrayWhenSizeFitToUint8)
 
 	size_t actualSize = 3;
 	std::string actualStr;
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(actualSize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(actualSize));
 	EXPECT_EQ(expectedStr.size(), actualSize);
 	for (size_t i = 0; i < expectedStr.size(); ++i)
 	{
@@ -759,7 +790,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadBinaryArrayWhenSizeFitToUint16)
 
 	size_t actualSize = 3;
 	std::string actualStr;
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(actualSize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(actualSize));
 	EXPECT_EQ(expectedStr.size(), actualSize);
 	for (size_t i = 0; i < expectedStr.size(); ++i)
 	{
@@ -776,7 +807,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadBinaryArrayWhenSizeFitToUint32)
 
 	size_t actualSize = 3;
 	std::string actualStr;
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(actualSize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(actualSize));
 	EXPECT_EQ(expectedStr.size(), actualSize);
 	for (size_t i = 0; i < expectedStr.size(); ++i)
 	{
@@ -794,17 +825,17 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadBinaryArrayWhenUnexpectedEnd)
 	EXPECT_THROW(this->mMsgPackReader->ReadBinarySize(actualSize), BitSerializer::ParsingException);
 
 	this->PrepareReader(std::string({ '\xC4', '\x00' }));
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(actualSize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(actualSize));
 	EXPECT_EQ(0U, actualSize);
 	EXPECT_THROW(this->mMsgPackReader->ReadBinary(), BitSerializer::ParsingException);
 
 	this->PrepareReader(std::string({ '\xC5', '\x00', '\x00' }));
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(actualSize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(actualSize));
 	EXPECT_EQ(0U, actualSize);
 	EXPECT_THROW(this->mMsgPackReader->ReadBinary(), BitSerializer::ParsingException);
 
 	this->PrepareReader(std::string({ '\xC6', '\x00', '\x00', '\x00', '\x00' }));
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(actualSize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(actualSize));
 	EXPECT_EQ(0U, actualSize);
 	EXPECT_THROW(this->mMsgPackReader->ReadBinary(), BitSerializer::ParsingException);
 }
@@ -818,7 +849,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadBinarySize
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadBinarySize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadBinarySize(size));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -834,7 +865,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBinaryArrayWhenPolicyIsSkip)
 	this->PrepareReader({ '\xC4', '\x03', '\x01', '\x02', '\x03' },
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -888,7 +919,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadMapWithFixedSize)
 	this->PrepareReader(MakeStringFromSequence(0b10001111));
 	size_t size = 0;
 
-	EXPECT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(15U, size);
 }
 
@@ -897,7 +928,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadMapWithEmptySize)
 	this->PrepareReader(MakeStringFromSequence(0b10000000));
 	size_t size = 100;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(0U, size);
 }
 
@@ -910,13 +941,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadMapWhenSizeFitToUint16)
 		});
 	size_t size = 0;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(std::numeric_limits<uint16_t>::max(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(std::numeric_limits<uint16_t>::min(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(0x4000U, size);
 }
 
@@ -929,13 +960,13 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadMapWhenSizeFitToUint32)
 		});
 	size_t size = 0;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(std::numeric_limits<uint32_t>::max(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(std::numeric_limits<uint32_t>::min(), size);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadMapSize(size));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_EQ(0x40302010U, size);
 }
 
@@ -948,7 +979,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadMapSizeFro
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadMapSize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -964,7 +995,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedMapWhenPolicyIsSkip)
 	this->PrepareReader(MakeStringFromSequence(0b10000010, '\x01', '\x10', '\x02', '\x20'),
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -980,11 +1011,11 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadTimestamp32)
 		});
 	BitSerializer::Detail::BinTimestamp timestamp;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(timestamp));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_EQ(0x10203040, timestamp.seconds);
 	EXPECT_EQ(0, timestamp.nanoseconds);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(timestamp));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_EQ(0x8090A0B0, timestamp.seconds);
 	EXPECT_EQ(0, timestamp.nanoseconds);
 }
@@ -997,11 +1028,11 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadTimestamp64)
 		});
 	BitSerializer::Detail::BinTimestamp timestamp;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(timestamp));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_EQ(0x10203040, timestamp.seconds);
 	EXPECT_EQ(0x01020304, timestamp.nanoseconds);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(timestamp));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_EQ(0x20304050, timestamp.seconds);
 	EXPECT_EQ(0x01424348, timestamp.nanoseconds);
 }
@@ -1014,11 +1045,11 @@ TYPED_TEST(MsgPackReaderTest, ShouldReadTimestamp96)
 		});
 	BitSerializer::Detail::BinTimestamp timestamp;
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(timestamp));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_EQ(0x0102030405060708, timestamp.seconds);
 	EXPECT_EQ(0x090A0B0C, timestamp.nanoseconds);
 
-	ASSERT_TRUE(this->mMsgPackReader->ReadValue(timestamp));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_EQ(0x1112131415161718, timestamp.seconds);
 	EXPECT_EQ(0x191A1B1C, timestamp.nanoseconds);
 }
@@ -1077,7 +1108,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipTimestampWhenPolicyIsSkip)
 	this->PrepareReader({ '\xD6', '\xFF', '\x10', '\x20', '\x30', '\x40' }, 
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -1091,7 +1122,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonTimesta
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(timestamp));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 
 	// Extension type family with a non-timestamp type code
@@ -1100,7 +1131,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonTimesta
 
 	this->PrepareReader(std::string({ '\xD4', '\x01', '\x42' }), BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mMsgPackReader->ReadValue(timestamp));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -1129,9 +1160,9 @@ TYPED_TEST(MsgPackReaderTest, ShouldGetPosition)
 	this->PrepareReader("\xC2\xC3");
 	bool value = false;
 	EXPECT_EQ(0U, this->mMsgPackReader->GetPosition());
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(1U, this->mMsgPackReader->GetPosition());
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(2U, this->mMsgPackReader->GetPosition());
 }
 
@@ -1139,11 +1170,11 @@ TYPED_TEST(MsgPackReaderTest, ShouldSetPosition)
 {
 	this->PrepareReader("\xC3\xC2");
 	bool value = false;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	this->mMsgPackReader->SetPosition(0);
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(true, value);
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(false, value);
 }
 
@@ -1160,9 +1191,9 @@ TYPED_TEST(MsgPackReaderTest, ShouldCheckIsEnd)
 {
 	this->PrepareReader("\xC2\xC3");
 	bool value = false;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_FALSE(this->mMsgPackReader->IsEnd());
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -1369,7 +1400,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixInt)
 		this->PrepareReader({ static_cast<char>(i), '\x10' });
 		this->mMsgPackReader->SkipValue();
 		char value = '\x80';
-		EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+		EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 		EXPECT_EQ(16, value);
 	}
 }
@@ -1379,7 +1410,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipNil)
 	this->PrepareReader("\xC0\xC2");
 	bool value{};
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 }
 
 TYPED_TEST(MsgPackReaderTest, ShouldSkipBoolean)
@@ -1387,12 +1418,12 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBoolean)
 	this->PrepareReader("\xC2\xC3");
 	this->mMsgPackReader->SkipValue();
 	bool value = false;
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(true, value);
 
 	this->PrepareReader("\xC3\xC2");
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(false, value);
 }
 
@@ -1402,7 +1433,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFloat)
 	char value = '\xFF';
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(16, value);
 }
 
@@ -1412,7 +1443,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipDouble)
 	char value = '\xFF';
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(16, value);
 }
 
@@ -1425,7 +1456,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipUint8)
 	uint8_t value = 0;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(16, value);
 }
 
@@ -1438,7 +1469,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipUint16)
 	uint16_t value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xCAFE, value);
 }
 
@@ -1451,7 +1482,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipUint32)
 	uint32_t value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(0xCAFE2030, value);
 }
 
@@ -1464,7 +1495,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipUint64)
 	uint64_t value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint64_t>::max(), value);
 }
 
@@ -1477,7 +1508,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt8)
 	int8_t value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-50, value);
 }
 
@@ -1490,7 +1521,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt16)
 	int16_t value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-24445, value);
 }
 
@@ -1503,7 +1534,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt32)
 	int32_t value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(-1602027520, value);
 }
 
@@ -1516,7 +1547,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt64)
 	int64_t value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int64_t>::max(), value);
 }
 
@@ -1531,7 +1562,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipStringWithFixedSize)
 
 		std::string_view actualStr;
 		this->mMsgPackReader->SkipValue();
-		EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+		EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 		EXPECT_EQ(expectedStr, actualStr);
 	}
 }
@@ -1546,7 +1577,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipStringWhenSizeFitToUint8)
 
 	std::string_view actualStr;
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	EXPECT_EQ(expectedStr, actualStr);
 }
 
@@ -1560,7 +1591,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipStringWhenSizeFitToUint16)
 
 	std::string_view actualStr;
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	ASSERT_EQ(expectedStr.size(), actualStr.size());
 	EXPECT_EQ(std::hash<std::string>()(expectedStr), std::hash<std::string_view>()(actualStr));
 }
@@ -1575,7 +1606,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipStringWhenSizeFitToUint32)
 
 	std::string_view actualStr;
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(actualStr));
 	ASSERT_EQ(expectedStr.size(), actualStr.size());
 	EXPECT_EQ(std::hash<std::string>()(expectedStr), std::hash<std::string_view>()(actualStr));
 }
@@ -1587,7 +1618,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBinArrayWhenSizeFitToUint8)
 		'\xC4', '\x01', '\x10' });
 	this->mMsgPackReader->SkipValue();
 	size_t arraySize{};
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(arraySize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(arraySize));
 	EXPECT_EQ(1U, arraySize);
 	EXPECT_EQ('\x10', this->mMsgPackReader->ReadBinary());
 }
@@ -1599,7 +1630,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBinArrayWhenSizeFitToUint16)
 		'\xC5', '\x00', '\x01', '\x10' });
 	this->mMsgPackReader->SkipValue();
 	size_t arraySize{};
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(arraySize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(arraySize));
 	EXPECT_EQ(1U, arraySize);
 	EXPECT_EQ('\x10', this->mMsgPackReader->ReadBinary());
 }
@@ -1611,7 +1642,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBinArrayWhenSizeFitToUint32)
 		'\xC6', '\x00', '\x00', '\x00', '\x01', '\x10' });
 	this->mMsgPackReader->SkipValue();
 	size_t arraySize{};
-	EXPECT_TRUE(this->mMsgPackReader->ReadBinarySize(arraySize));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadBinarySize(arraySize));
 	EXPECT_EQ(1U, arraySize);
 	EXPECT_EQ('\x10', this->mMsgPackReader->ReadBinary());
 }
@@ -1625,7 +1656,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedExt1)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1638,7 +1669,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedExt2)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1651,7 +1682,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedExt4)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1664,7 +1695,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedExt8)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1677,7 +1708,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedExt16)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1690,7 +1721,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipExtArrayWhenSizeFitToUint8)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1703,7 +1734,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipExtArrayWhenSizeFitToUint16)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1716,7 +1747,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipExtArrayWhenSizeFitToUint32)
 	bool value = false;
 
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(value);
 }
 
@@ -1735,7 +1766,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipArrayWithFixedSize)
 
 		bool value{};
 		this->mMsgPackReader->SkipValue();
-		EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+		EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 		ASSERT_EQ(true, value);
 	}
 }
@@ -1754,7 +1785,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipArrayWhenSizeFitToUint16)
 
 	bool value{};
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	ASSERT_EQ(true, value);
 }
 
@@ -1772,7 +1803,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipArrayWhenSizeFitToUint32)
 
 	bool value{};
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	ASSERT_EQ(true, value);
 }
 
@@ -1792,7 +1823,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipMapWithFixedSize)
 
 		bool value{};
 		this->mMsgPackReader->SkipValue();
-		EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+		EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 		ASSERT_EQ(true, value);
 	}
 }
@@ -1812,7 +1843,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipMapWhenSizeFitToUint16)
 
 	bool value{};
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	ASSERT_EQ(true, value);
 }
 
@@ -1831,6 +1862,6 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipMapWhenSizeFitToUint32)
 
 	bool value{};
 	this->mMsgPackReader->SkipValue();
-	EXPECT_TRUE(this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	ASSERT_EQ(true, value);
 }

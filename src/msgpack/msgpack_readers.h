@@ -19,33 +19,33 @@ namespace BitSerializer::MsgPack::Detail
 		[[nodiscard]] ValueType ReadValueType() override;
 		[[nodiscard]] bool IsEnd() const noexcept override { return mPos == mInputData.size(); }
 
-		bool ReadValue(std::nullptr_t&) override;
-		bool ReadValue(bool& value) override;
+		SerializationResult ReadValue(std::nullptr_t&) override;
+		SerializationResult ReadValue(bool& value) override;
 
-		bool ReadValue(uint8_t& value) override;
-		bool ReadValue(uint16_t& value) override;
-		bool ReadValue(uint32_t& value) override;
-		bool ReadValue(uint64_t& value) override;
+		SerializationResult ReadValue(uint8_t& value) override;
+		SerializationResult ReadValue(uint16_t& value) override;
+		SerializationResult ReadValue(uint32_t& value) override;
+		SerializationResult ReadValue(uint64_t& value) override;
 
-		bool ReadValue(char& value) override;
-		bool ReadValue(int8_t& value) override;
-		bool ReadValue(int16_t& value) override;
-		bool ReadValue(int32_t& value) override;
-		bool ReadValue(int64_t& value) override;
+		SerializationResult ReadValue(char& value) override;
+		SerializationResult ReadValue(int8_t& value) override;
+		SerializationResult ReadValue(int16_t& value) override;
+		SerializationResult ReadValue(int32_t& value) override;
+		SerializationResult ReadValue(int64_t& value) override;
 
-		bool ReadValue(float& value) override;
-		bool ReadValue(double& value) override;
+		SerializationResult ReadValue(float& value) override;
+		SerializationResult ReadValue(double& value) override;
 
-		bool ReadValue(std::string_view& value) override;
+		SerializationResult ReadValue(std::string_view& value) override;
 
-		bool ReadValue(BinTimestamp& timestamp) override;
+		SerializationResult ReadValue(BinTimestamp& timestamp) override;
 
-		bool ReadValue(MsgPackArchiveTraits::raw_type& value) override;
+		SerializationResult ReadValue(MsgPackArchiveTraits::raw_type& value) override;
 
-		bool ReadArraySize(size_t& arraySize) override;
-		bool ReadMapSize(size_t& mapSize) override;
+		SerializationResult ReadArraySize(size_t& arraySize) override;
+		SerializationResult ReadMapSize(size_t& mapSize) override;
 
-		bool ReadBinarySize(size_t& binarySize) override;
+		SerializationResult ReadBinarySize(size_t& binarySize) override;
 		char ReadBinary() override;
 
 		void SkipValue() override;
@@ -73,33 +73,33 @@ namespace BitSerializer::MsgPack::Detail
 
 		[[nodiscard]] ValueType ReadValueType() override;
 
-		bool ReadValue(std::nullptr_t&) override;
-		bool ReadValue(bool& value) override;
+		SerializationResult ReadValue(std::nullptr_t&) override;
+		SerializationResult ReadValue(bool& value) override;
 
-		bool ReadValue(uint8_t& value) override;
-		bool ReadValue(uint16_t& value) override;
-		bool ReadValue(uint32_t& value) override;
-		bool ReadValue(uint64_t& value) override;
+		SerializationResult ReadValue(uint8_t& value) override;
+		SerializationResult ReadValue(uint16_t& value) override;
+		SerializationResult ReadValue(uint32_t& value) override;
+		SerializationResult ReadValue(uint64_t& value) override;
 
-		bool ReadValue(char& value) override;
-		bool ReadValue(int8_t& value) override;
-		bool ReadValue(int16_t& value) override;
-		bool ReadValue(int32_t& value) override;
-		bool ReadValue(int64_t& value) override;
+		SerializationResult ReadValue(char& value) override;
+		SerializationResult ReadValue(int8_t& value) override;
+		SerializationResult ReadValue(int16_t& value) override;
+		SerializationResult ReadValue(int32_t& value) override;
+		SerializationResult ReadValue(int64_t& value) override;
 
-		bool ReadValue(float& value) override;
-		bool ReadValue(double& value) override;
+		SerializationResult ReadValue(float& value) override;
+		SerializationResult ReadValue(double& value) override;
 
-		bool ReadValue(std::string_view& value) override;
+		SerializationResult ReadValue(std::string_view& value) override;
 
-		bool ReadValue(BinTimestamp& timestamp) override;
+		SerializationResult ReadValue(BinTimestamp& timestamp) override;
 
-		bool ReadValue(MsgPackArchiveTraits::raw_type& value) override;
+		SerializationResult ReadValue(MsgPackArchiveTraits::raw_type& value) override;
 
-		bool ReadArraySize(size_t& arraySize) override;
-		bool ReadMapSize(size_t& mapSize) override;
+		SerializationResult ReadArraySize(size_t& arraySize) override;
+		SerializationResult ReadMapSize(size_t& mapSize) override;
 
-		bool ReadBinarySize(size_t& binarySize) override;
+		SerializationResult ReadBinarySize(size_t& binarySize) override;
 		char ReadBinary() override;
 
 		void SkipValue() override;

@@ -591,7 +591,7 @@ TEST(MsgPackArchive, ThrowExceptionWhenWritingMoreBytesThanDeclaredInBinaryScope
 	ASSERT_TRUE(binaryScope.IsOpened());
 
 	char value = 'a';
-	ASSERT_TRUE(binaryScope.SerializeValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, binaryScope.SerializeValue(value));
 	EXPECT_THROW(binaryScope.SerializeValue(value), SerializationException);
 }
 
@@ -1140,6 +1140,351 @@ TEST(MsgPackArchive, ShouldLoadObjectWithMissingRawPayloadKey)
 	EXPECT_NO_THROW(LoadObject<MsgPackArchive>(actual, input));
 	EXPECT_EQ("msg-1", actual.Id);
 	EXPECT_TRUE(actual.Payload.Get().empty());
+}
+
+TEST(MsgPackArchive, ShouldReturnRawPayloadStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	{
+		const std::string data = "\x81\xA7" "payload" "\xC0";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		MsgPackArchive::raw_type payload;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("payload", payload));
+		EXPECT_EQ(std::vector<uint8_t>{ 0xC0 }, payload.Get());
+		EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", payload));
+	}
+	{
+		const std::string data = "\xC0";
+		MsgPackArchive::input_archive_type archive(data, context);
+		MsgPackArchive::raw_type payload;
+		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(payload));
+		EXPECT_EQ(std::vector<uint8_t>{ 0xC0 }, payload.Get());
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Tests of serialization statuses
+//-----------------------------------------------------------------------------
+TEST(MsgPackArchive, ShouldReturnSerializationStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	// {"a": nil, "b": "next", "c": 5, "arr": [1]}
+	const std::string data = "\x84\xA1" "a" "\xC0\xA1" "b" "\xA4" "next" "\xA1" "c" "\x05" "\xA3" "arr" "\x91\x01";
+	MsgPackArchive::input_archive_type archive(data, context);
+	auto scope = archive.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+	std::string stringValue = "old";
+	EXPECT_EQ(SerializationResult::Null, Serialize(scope, "a", stringValue));
+	EXPECT_EQ("old", stringValue);
+	EXPECT_EQ(SerializationResult::Value, Serialize(scope, "b", stringValue));
+	EXPECT_EQ("next", stringValue);
+
+	int intValue = 0;
+	EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("c", intValue));
+	EXPECT_EQ(5, intValue);
+	int skippedValue = 7;
+	EXPECT_EQ(SerializationResult::Skipped, scope.SerializeValue("arr", skippedValue));
+	EXPECT_EQ(7, skippedValue);
+	EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", intValue));
+}
+
+TEST(MsgPackArchive, ShouldReturnStatusFromNestedScopeOpen)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	// {"a": nil, "c": 5, "arr": [1]}
+	const std::string data = "\x83\xA1" "a" "\xC0\xA1" "c" "\x05\xA3" "arr" "\x91\x01";
+	MsgPackArchive::input_archive_type archive(data, context);
+	auto scope = archive.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+	auto missingScope = scope.OpenObjectScope("missing", 0);
+	EXPECT_FALSE(missingScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Absent, missingScope.GetResult());
+
+	auto nullScope = scope.OpenObjectScope("a", 0);
+	EXPECT_FALSE(nullScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Null, nullScope.GetResult());
+
+	auto mismatchScope = scope.OpenObjectScope("c", 0);
+	EXPECT_FALSE(mismatchScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+
+	auto arrayScope = scope.OpenArrayScope("arr", 0);
+	EXPECT_TRUE(arrayScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+}
+
+TEST(MsgPackArchive, ShouldReturnRootStatusesAndHandleNullArrayElements)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data(1, '\xC0');
+		MsgPackArchive::input_archive_type archive(data, context);
+		int value = 42;
+		EXPECT_EQ(SerializationResult::Null, archive.SerializeValue(value));
+		EXPECT_EQ(42, value);
+	}
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data(1, '\xC0');
+		MsgPackArchive::input_archive_type archive(data, context);
+		std::nullptr_t value = nullptr;
+		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(value));
+	}
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data(1, '\xC0');
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenObjectScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
+	}
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data(1, '\xC0');
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenArrayScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
+	}
+	{
+		// Null element in an array
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x92\xC0\x05";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenArrayScope(2);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+		int first = 7;
+		EXPECT_EQ(SerializationResult::Null, scope.SerializeValue(first));
+		EXPECT_EQ(7, first);
+		int second = 8;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue(second));
+		EXPECT_EQ(5, second);
+	}
+	{
+		// Null elements for strings and nested container scopes
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x95\xC0\xC0\xC0\xA4" "text\x05";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenArrayScope(5);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		std::string text = "old";
+		EXPECT_EQ(SerializationResult::Null, Serialize(scope, text));
+		EXPECT_EQ("old", text);
+
+		auto objectScope = scope.OpenObjectScope(0);
+		EXPECT_FALSE(objectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, objectScope.GetResult());
+
+		auto arrayScope = scope.OpenArrayScope(0);
+		EXPECT_FALSE(arrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, arrayScope.GetResult());
+
+		EXPECT_EQ(SerializationResult::Value, Serialize(scope, text));
+		EXPECT_EQ("text", text);
+		int value = 0;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue(value));
+		EXPECT_EQ(5, value);
+	}
+}
+
+TEST(MsgPackArchive, ShouldReturnBinaryProbeStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+
+	// Null is consumed and reported as Null
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data(1, '\xC0');
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenBinaryScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
+	}
+	// Non-binary value is not consumed and can be read as an array fallback
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data(1, '\x05');
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenBinaryScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, scope.GetResult());
+
+		int value = 0;
+		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(value));
+		EXPECT_EQ(5, value);
+	}
+	// Binary array is opened
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\xC4\x01\x7F";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenBinaryScope(1);
+		EXPECT_TRUE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Value, scope.GetResult());
+		char value = 0;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue(value));
+		EXPECT_EQ('\x7F', value);
+	}
+	// Keyed missing value is reported as Absent
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data(1, '\x80');
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		auto missingScope = scope.OpenBinaryScope("missing", 0);
+		EXPECT_FALSE(missingScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Absent, missingScope.GetResult());
+	}
+	// Keyed Null is consumed and the next field is read correctly
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x82\xA3" "bin" "\xC0\xA4" "next" "\x05";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		auto binScope = scope.OpenBinaryScope("bin", 0);
+		EXPECT_FALSE(binScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, binScope.GetResult());
+
+		int nextValue = 0;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("next", nextValue));
+		EXPECT_EQ(5, nextValue);
+	}
+	// Keyed non-binary value is not consumed and falls back to the array scope
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x82\xA3" "arr" "\x92\x01\x02\xA4" "next" "\x05";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		auto binScope = scope.OpenBinaryScope("arr", 2);
+		EXPECT_FALSE(binScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, binScope.GetResult());
+
+		{
+			auto arrayScope = scope.OpenArrayScope("arr", 2);
+			ASSERT_TRUE(arrayScope.IsOpened());
+			EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+			int first = 0;
+			int second = 0;
+			EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(first));
+			EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(second));
+			EXPECT_EQ(1, first);
+			EXPECT_EQ(2, second);
+		}
+
+		int nextValue = 0;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("next", nextValue));
+		EXPECT_EQ(5, nextValue);
+	}
+	// Array element probe: Null is consumed and advances; non-binary is not consumed
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x92\xC0\x05";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto arrayScope = archive.OpenArrayScope(2);
+		ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+
+		auto binScope = arrayScope.OpenBinaryScope(1);
+		EXPECT_FALSE(binScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, binScope.GetResult());
+
+		int second = 0;
+		EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(second));
+		EXPECT_EQ(5, second);
+	}
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x91\x05";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto arrayScope = archive.OpenArrayScope(1);
+		ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+
+		auto binScope = arrayScope.OpenBinaryScope(1);
+		EXPECT_FALSE(binScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, binScope.GetResult());
+
+		int value = 0;
+		EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(value));
+		EXPECT_EQ(5, value);
+	}
+	// Generic char container: binary fallback happens only for Skipped
+	{
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x83\xA3" "bin" "\xC0\xA3" "arr" "\x92\x01\x02\xA4" "next" "\x05";
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		std::vector<char> nullValue{ 'a' };
+		EXPECT_EQ(SerializationResult::Null, Serialize(scope, "bin", nullValue));
+		EXPECT_EQ(std::vector<char>{ 'a' }, nullValue);
+
+		std::vector<char> missingValue{ 'b' };
+		EXPECT_EQ(SerializationResult::Absent, Serialize(scope, "missing", missingValue));
+		EXPECT_EQ(std::vector<char>{ 'b' }, missingValue);
+
+		std::vector<char> arrayValue;
+		EXPECT_EQ(SerializationResult::Value, Serialize(scope, "arr", arrayValue));
+		EXPECT_EQ(std::vector<char>({ '\x01', '\x02' }), arrayValue);
+
+		int nextValue = 0;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("next", nextValue));
+		EXPECT_EQ(5, nextValue);
+	}
+}
+
+TEST(MsgPackArchive, ShouldReturnSaveStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	std::string output;
+	BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	MsgPackArchive::output_archive_type archive(output, context);
+	{
+		auto objectScope = archive.OpenObjectScope(2);
+		ASSERT_EQ(SerializationResult::Value, objectScope.GetResult());
+		int intValue = 5;
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("i", intValue));
+		std::string_view stringValue = "text";
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("s", stringValue));
+	}
+	archive.Finalize();
+	EXPECT_FALSE(output.empty());
 }
 
 //-----------------------------------------------------------------------------

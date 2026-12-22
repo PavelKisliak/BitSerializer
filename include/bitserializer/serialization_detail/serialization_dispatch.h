@@ -45,14 +45,15 @@ namespace BitSerializer::Detail
 	void Dispatch(TArchive& archive, KeyValue<TKey, TValue, TArgs...>&& keyValue)
 	{
 		decltype(auto) key = ToArchiveKey<TArchive>(keyValue.GetKey());
-		const bool result = Serialize(archive, key, keyValue.GetValue());
+		const auto serializationResult = Serialize(archive, key, keyValue.GetValue());
+		const bool isLoaded = serializationResult == SerializationResult::Value;
 
 		// Handle validation only during loading
 		if constexpr (TArchive::IsLoading())
 		{
 			using TValidationValue = typename validation_value<std::remove_reference_t<TValue>>::type;
 
-			keyValue.VisitArgs([result, &keyValue, &archive](auto& handler)
+			keyValue.VisitArgs([isLoaded, &keyValue, &archive](auto& handler)
 			{
 				using HandlerType = std::decay_t<decltype(handler)>;
 				constexpr auto isValidator = is_validator_v<HandlerType, TValidationValue>;
@@ -66,7 +67,7 @@ namespace BitSerializer::Detail
 
 				if constexpr (isValidator)
 				{
-					if (auto validationError = handler(target, result))
+					if (auto validationError = handler(target, isLoaded))
 					{
 						auto path = archive.GetPath() + TArchive::path_separator + Convert::ToString(keyValue.GetKey());
 						archive.GetContext().AddValidationError(std::move(path), std::move(*validationError));
@@ -74,7 +75,7 @@ namespace BitSerializer::Detail
 				}
 				else if constexpr (isRefiner)
 				{
-					handler(target, result);
+					handler(target, isLoaded);
 				}
 			});
 		}

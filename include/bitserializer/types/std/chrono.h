@@ -14,7 +14,7 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::time_point` (wall clock types) as ISO 8601 string in format: YYYY-MM-DDThh:mm:ss[.SSS]Z.
 	 */
 	template <typename TArchive, typename TKey, typename TClock, typename TDuration, std::enable_if_t<!TClock::is_steady, int> = 0>
-	bool Serialize(TArchive& archive, TKey&& key, std::chrono::time_point<TClock, TDuration>& tpValue)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::chrono::time_point<TClock, TDuration>& tpValue)
 	{
 		if constexpr (can_serialize_value_with_key_v<TArchive, Detail::BinTimestamp, TKey>)
 		{
@@ -22,13 +22,18 @@ namespace BitSerializer
 			Detail::BinTimestamp timestamp;
 			if constexpr (TArchive::IsLoading())
 			{
-				return archive.SerializeValue(std::forward<TKey>(key), timestamp)
-					&& Detail::ConvertByPolicy(timestamp, tpValue, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				const auto result = archive.SerializeValue(std::forward<TKey>(key), timestamp);
+				if (result != SerializationResult::Value) {
+					return result;
+				}
+				return Detail::ConvertByPolicy(timestamp, tpValue, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
 			else
 			{
-				return Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy)
-					&& archive.SerializeValue(std::forward<TKey>(key), timestamp);
+				if (Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
+					return SerializationResult::Skipped;
+				}
+				return archive.SerializeValue(std::forward<TKey>(key), timestamp);
 			}
 		}
 		else
@@ -37,10 +42,11 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				std::string isoDate;
-				if (Serialize(archive, std::forward<TKey>(key), isoDate)) {
+				const auto result = Serialize(archive, std::forward<TKey>(key), isoDate);
+				if (result == SerializationResult::Value) {
 					return Detail::ConvertByPolicy(isoDate, tpValue, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -54,7 +60,7 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::time_point` (wall clock types) as ISO 8601 string in format: YYYY-MM-DDThh:mm:ss[.SSS]Z.
 	 */
 	template<typename TArchive, typename TClock, typename TDuration, std::enable_if_t<!TClock::is_steady, int> = 0>
-	bool Serialize(TArchive& archive, std::chrono::time_point<TClock, TDuration>& tpValue)
+	SerializationResult Serialize(TArchive& archive, std::chrono::time_point<TClock, TDuration>& tpValue)
 	{
 		if constexpr (can_serialize_value_v<TArchive, Detail::BinTimestamp>)
 		{
@@ -62,13 +68,18 @@ namespace BitSerializer
 			Detail::BinTimestamp timestamp;
 			if constexpr (TArchive::IsLoading())
 			{
-				return archive.SerializeValue(timestamp)
-					&& Detail::ConvertByPolicy(timestamp, tpValue, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				const auto result = archive.SerializeValue(timestamp);
+				if (result != SerializationResult::Value) {
+					return result;
+				}
+				return Detail::ConvertByPolicy(timestamp, tpValue, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
 			else
 			{
-				return Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy)
-					&& archive.SerializeValue(timestamp);
+				if (Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
+					return SerializationResult::Skipped;
+				}
+				return archive.SerializeValue(timestamp);
 			}
 		}
 		else
@@ -77,10 +88,11 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				std::string isoDate;
-				if (Serialize(archive, isoDate)) {
+				const auto result = Serialize(archive, isoDate);
+				if (result == SerializationResult::Value) {
 					return Detail::ConvertByPolicy(isoDate, tpValue, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -94,7 +106,7 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::duration` as ISO 8601 string in format: PnWnDTnHnMnS.
 	 */
 	template <typename TArchive, typename TKey, typename TRep, typename TPeriod>
-	bool Serialize(TArchive& archive, TKey&& key, std::chrono::duration<TRep, TPeriod>& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::chrono::duration<TRep, TPeriod>& value)
 	{
 		if constexpr (can_serialize_value_with_key_v<TArchive, Detail::BinTimestamp, TKey>)
 		{
@@ -102,13 +114,18 @@ namespace BitSerializer
 			Detail::BinTimestamp timestamp;
 			if constexpr (TArchive::IsLoading())
 			{
-				return archive.SerializeValue(std::forward<TKey>(key), timestamp)
-					&& Detail::ConvertByPolicy(timestamp, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				const auto result = archive.SerializeValue(std::forward<TKey>(key), timestamp);
+				if (result != SerializationResult::Value) {
+					return result;
+				}
+				return Detail::ConvertByPolicy(timestamp, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
 			else
 			{
-				return Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy)
-					&& archive.SerializeValue(std::forward<TKey>(key), timestamp);
+				if (Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
+					return SerializationResult::Skipped;
+				}
+				return archive.SerializeValue(std::forward<TKey>(key), timestamp);
 			}
 		}
 		else
@@ -117,10 +134,11 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				std::string isoDate;
-				if (Serialize(archive, std::forward<TKey>(key), isoDate)) {
+				const auto result = Serialize(archive, std::forward<TKey>(key), isoDate);
+				if (result == SerializationResult::Value) {
 					return Detail::ConvertByPolicy(isoDate, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -134,7 +152,7 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::duration` as ISO 8601 string in format: PnWnDTnHnMnS.
 	 */
 	template<typename TArchive, typename TRep, typename TPeriod>
-	bool Serialize(TArchive& archive, std::chrono::duration<TRep, TPeriod>& value)
+	SerializationResult Serialize(TArchive& archive, std::chrono::duration<TRep, TPeriod>& value)
 	{
 		if constexpr (can_serialize_value_v<TArchive, Detail::BinTimestamp>)
 		{
@@ -142,13 +160,18 @@ namespace BitSerializer
 			Detail::BinTimestamp timestamp;
 			if constexpr (TArchive::IsLoading())
 			{
-				return archive.SerializeValue(timestamp)
-					&& Detail::ConvertByPolicy(timestamp, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				const auto result = archive.SerializeValue(timestamp);
+				if (result != SerializationResult::Value) {
+					return result;
+				}
+				return Detail::ConvertByPolicy(timestamp, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
 			else
 			{
-				return Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy)
-					&& archive.SerializeValue(timestamp);
+				if (Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
+					return SerializationResult::Skipped;
+				}
+				return archive.SerializeValue(timestamp);
 			}
 		}
 		else
@@ -157,10 +180,11 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				std::string isoDate;
-				if (Serialize(archive, isoDate)) {
+				const auto result = Serialize(archive, isoDate);
+				if (result == SerializationResult::Value) {
 					return Detail::ConvertByPolicy(isoDate, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -175,15 +199,16 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::year_month_day` as ISO 8601 date string (YYYY-MM-DD).
 	 */
 	template <typename TArchive, typename TKey>
-	bool Serialize(TArchive& archive, TKey&& key, std::chrono::year_month_day& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::chrono::year_month_day& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string isoDate;
-			if (Serialize(archive, std::forward<TKey>(key), isoDate)) {
+			const auto result = Serialize(archive, std::forward<TKey>(key), isoDate);
+			if (result == SerializationResult::Value) {
 				return Detail::ConvertByPolicy(isoDate, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -196,15 +221,16 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::year_month_day` as ISO 8601 date string (YYYY-MM-DD).
 	 */
 	template <typename TArchive>
-	bool Serialize(TArchive& archive, std::chrono::year_month_day& value)
+	SerializationResult Serialize(TArchive& archive, std::chrono::year_month_day& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string isoDate;
-			if (Serialize(archive, isoDate)) {
+			const auto result = Serialize(archive, isoDate);
+			if (result == SerializationResult::Value) {
 				return Detail::ConvertByPolicy(isoDate, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -217,15 +243,16 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::hh_mm_ss` as ISO 8601 time string ([-]hh:mm:ss[.fff]).
 	 */
 	template <typename TArchive, typename TKey, typename TDuration>
-	bool Serialize(TArchive& archive, TKey&& key, std::chrono::hh_mm_ss<TDuration>& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::chrono::hh_mm_ss<TDuration>& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string isoTime;
-			if (Serialize(archive, std::forward<TKey>(key), isoTime)) {
+			const auto result = Serialize(archive, std::forward<TKey>(key), isoTime);
+			if (result == SerializationResult::Value) {
 				return Detail::ConvertByPolicy(isoTime, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -238,15 +265,16 @@ namespace BitSerializer
 	 * @brief Serializes `std::chrono::hh_mm_ss` as ISO 8601 time string ([-]hh:mm:ss[.fff]).
 	 */
 	template <typename TArchive, typename TDuration>
-	bool Serialize(TArchive& archive, std::chrono::hh_mm_ss<TDuration>& value)
+	SerializationResult Serialize(TArchive& archive, std::chrono::hh_mm_ss<TDuration>& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string isoTime;
-			if (Serialize(archive, isoTime)) {
+			const auto result = Serialize(archive, isoTime);
+			if (result == SerializationResult::Value) {
 				return Detail::ConvertByPolicy(isoTime, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
-			return false;
+			return result;
 		}
 		else
 		{

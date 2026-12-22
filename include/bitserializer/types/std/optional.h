@@ -14,18 +14,19 @@ namespace BitSerializer
 	 * @brief Serializes `std::optional`.
 	 */
 	template <class TArchive, typename TKey, class TValue>
-	bool Serialize(TArchive& archive, TKey&& key, std::optional<TValue>& optionalValue)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::optional<TValue>& optionalValue)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			if (!optionalValue.has_value()) {
 				optionalValue = TValue();
 			}
-			if (Serialize(archive, std::forward<TKey>(key), optionalValue.value())) {
-				return true;
+			const auto result = Serialize(archive, std::forward<TKey>(key), optionalValue.value());
+			if (result == SerializationResult::Value) {
+				return result;
 			}
 			optionalValue = std::nullopt;
-			return false;
+			return result;
 		}
 		else
 		{
@@ -39,18 +40,19 @@ namespace BitSerializer
 	}
 
 	template<typename TArchive, typename TValue>
-	bool Serialize(TArchive& archive, std::optional<TValue>& optionalValue)
+	SerializationResult Serialize(TArchive& archive, std::optional<TValue>& optionalValue)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			if (!optionalValue.has_value()) {
 				optionalValue = TValue();
 			}
-			if (Serialize(archive, optionalValue.value())) {
-				return true;
+			const auto result = Serialize(archive, optionalValue.value());
+			if (result == SerializationResult::Value) {
+				return result;
 			}
 			optionalValue = std::nullopt;
-			return false;
+			return result;
 		}
 		else
 		{
@@ -70,7 +72,7 @@ namespace BitSerializer::Detail
 	struct NullableSerializer<std::optional<TValue>>
 	{
 		template <class TArchive, class TKey>
-		static bool Serialize(TArchive& archive, TKey&& key, std::optional<TValue>& value)
+		static SerializationResult Serialize(TArchive& archive, TKey&& key, std::optional<TValue>& value)
 		{
 			return BitSerializer::Serialize(archive, std::forward<TKey>(key), value);
 		}

@@ -13,6 +13,7 @@ add_executable(${PROJECT_NAME}
     serialization_base_types_tests.cpp
     serialization_context_tests.cpp
     serialization_object_traits_tests.cpp
+    serialization_result_tests.cpp
     type_registry_tests.cpp
     validators_tests.cpp
     validation_traits_tests.cpp

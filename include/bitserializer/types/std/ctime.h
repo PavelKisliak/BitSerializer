@@ -41,15 +41,15 @@ namespace BitSerializer
 		 * @param[in] isoDate ISO 8601 formatted date-time string.
 		 * @param[out] time Output reference to store the converted time.
 		 * @param[in] options Serialization options controlling behavior on mismatched types.
-		 * @return true if conversion succeeded, false otherwise.
+		 * @return `SerializationResult::Value` if conversion succeeded, `SerializationResult::Skipped` otherwise.
 		 * @throws SerializationException If MismatchedTypesPolicy::ThrowError is set and parsing fails.
 		 */
-		inline bool SafeConvertIsoDate(const std::string& isoDate, TimeRef time, const SerializationOptions& options)
+		inline SerializationResult SafeConvertIsoDate(const std::string& isoDate, TimeRef time, const SerializationOptions& options)
 		{
 			try
 			{
 				time.time = Convert::To<UnixTime>(isoDate);
-				return true;
+				return SerializationResult::Value;
 			}
 			catch (const std::invalid_argument&)
 			{
@@ -62,7 +62,7 @@ namespace BitSerializer
 			catch (...) {
 				throw SerializationException(SerializationErrorCode::ParsingError, "Unknown error when parsing datetime");
 			}
-			return false;
+			return SerializationResult::Skipped;
 		}
 	}
 
@@ -70,7 +70,7 @@ namespace BitSerializer
 	 * @brief Serializes a Unix timestamp (`time_t`) as ISO 8601/UTC string (YYYY-MM-DDThh:mm:ssZ) or binary (if supported by archive).
 	 */
 	template <typename TArchive, typename TKey>
-	bool Serialize(TArchive& archive, TKey&& key, TimeRef timeRef)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, TimeRef timeRef)
 	{
 		if constexpr (can_serialize_value_with_key_v<TArchive, Detail::BinTimestamp, TKey>)
 		{
@@ -78,13 +78,13 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				Detail::BinTimestamp timestamp;
-				if (archive.SerializeValue(std::forward<TKey>(key), timestamp))
+				const auto result = archive.SerializeValue(std::forward<TKey>(key), timestamp);
+				if (result == SerializationResult::Value)
 				{
 					// Ignore nanoseconds
 					timeRef.time = timestamp.seconds;
-					return true;
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -98,10 +98,11 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				std::string isoDate;
-				if (Serialize(archive, std::forward<TKey>(key), isoDate)) {
+				const auto result = Serialize(archive, std::forward<TKey>(key), isoDate);
+				if (result == SerializationResult::Value) {
 					return Detail::SafeConvertIsoDate(isoDate, timeRef, archive.GetOptions());
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -115,7 +116,7 @@ namespace BitSerializer
 	 * @brief Serializes a Unix timestamp (`time_t`) as ISO 8601/UTC string (YYYY-MM-DDThh:mm:ssZ) or binary (if supported by archive).
 	 */
 	template<typename TArchive>
-	bool Serialize(TArchive& archive, TimeRef timeRef)
+	SerializationResult Serialize(TArchive& archive, TimeRef timeRef)
 	{
 		if constexpr (can_serialize_value_v<TArchive, Detail::BinTimestamp>)
 		{
@@ -123,13 +124,13 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				Detail::BinTimestamp timestamp;
-				if (archive.SerializeValue(timestamp))
+				const auto result = archive.SerializeValue(timestamp);
+				if (result == SerializationResult::Value)
 				{
 					// Ignore nanoseconds
 					timeRef.time = timestamp.seconds;
-					return true;
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -143,10 +144,11 @@ namespace BitSerializer
 			if constexpr (TArchive::IsLoading())
 			{
 				std::string isoDate;
-				if (Serialize(archive, isoDate)) {
+				const auto result = Serialize(archive, isoDate);
+				if (result == SerializationResult::Value) {
 					return Detail::SafeConvertIsoDate(isoDate, timeRef, archive.GetOptions());
 				}
-				return false;
+				return result;
 			}
 			else
 			{

@@ -91,17 +91,18 @@ namespace NullableTestTypes
 	};
 
 	template <class TArchive, class TKey>
-	static bool Serialize(TArchive& archive, TKey&& key, TestOptionalLike& value)
+	static SerializationResult Serialize(TArchive& archive, TKey&& key, TestOptionalLike& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string temp;
-			if (BitSerializer::Serialize(archive, std::forward<TKey>(key), temp)) {
+			const auto result = BitSerializer::Serialize(archive, std::forward<TKey>(key), temp);
+			if (result == SerializationResult::Value) {
 				value.value = std::move(temp);
-				return true;
+				return result;
 			}
 			value.value.reset();
-			return false;
+			return result;
 		}
 		else
 		{
@@ -163,17 +164,18 @@ namespace BitSerializer::Detail
 	struct NullableSerializer<NullableTestTypes::TestSpecializedNullable>
 	{
 		template <class TArchive, class TKey>
-		static bool Serialize(TArchive& archive, TKey&& key, NullableTestTypes::TestSpecializedNullable& value)
+		static SerializationResult Serialize(TArchive& archive, TKey&& key, NullableTestTypes::TestSpecializedNullable& value)
 		{
 			if constexpr (TArchive::IsLoading())
 			{
 				int temp = 0;
-				if (BitSerializer::Serialize(archive, std::forward<TKey>(key), temp)) {
+				const auto result = BitSerializer::Serialize(archive, std::forward<TKey>(key), temp);
+				if (result == SerializationResult::Value) {
 					value.value = temp;
-					return true;
+					return result;
 				}
 				value.value.reset();
-				return false;
+				return result;
 			}
 			else
 			{

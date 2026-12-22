@@ -4,6 +4,7 @@
 *******************************************************************************/
 #pragma once
 #include "bitserializer/conversion_detail/convert_filesystem.h"
+#include "bitserializer/serialization_detail/archive_base.h"
 
 namespace BitSerializer
 {
@@ -11,17 +12,16 @@ namespace BitSerializer
 	 * @brief Serializes `std::filesystem::path` as string value.
 	 */
 	template <class TArchive, typename TKey>
-	bool Serialize(TArchive& archive, TKey&& key, std::filesystem::path& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::filesystem::path& value)
 	{
 		std::string strPath;
 		if constexpr (TArchive::IsLoading())
 		{
-			if (Serialize(archive, std::forward<TKey>(key), strPath))
-			{
+			const auto result = Serialize(archive, std::forward<TKey>(key), strPath);
+			if (result == SerializationResult::Value) {
 				Convert::Detail::To(std::string_view(strPath), value);
-				return true;
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -31,17 +31,16 @@ namespace BitSerializer
 	}
 
 	template<typename TArchive>
-	bool Serialize(TArchive& archive, std::filesystem::path& value)
+	SerializationResult Serialize(TArchive& archive, std::filesystem::path& value)
 	{
 		std::string strPath;
 		if constexpr (TArchive::IsLoading())
 		{
-			if (Serialize(archive, strPath))
-			{
+			const auto result = Serialize(archive, strPath);
+			if (result == SerializationResult::Value) {
 				Convert::Detail::To(std::string_view(strPath), value);
-				return true;
 			}
-			return false;
+			return result;
 		}
 		else
 		{

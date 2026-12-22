@@ -58,7 +58,7 @@ namespace BitSerializer
 	 * @brief Determines if a value (number or string) can be serialized using the specified archive.
 	 *
 	 * Detects whether the archive has a method matching:
-	 * `bool SerializeValue(TValue&)`.
+	 * `SerializationResult SerializeValue(TValue&)`.
 	 *
 	 * @tparam TArchive The archive type.
 	 * @tparam TValue   The value type to serialize.
@@ -68,7 +68,7 @@ namespace BitSerializer
 	{
 	private:
 		template <typename TObj, typename TVal>
-		static std::enable_if_t<std::is_same_v<bool, decltype(std::declval<TObj>().SerializeValue(std::declval<TVal&>()))>, std::true_type> test(int);
+		static std::enable_if_t<std::is_same_v<SerializationResult, decltype(std::declval<TObj>().SerializeValue(std::declval<TVal&>()))>, std::true_type> test(int);
 
 		template <typename, typename>
 		static std::false_type test(...);
@@ -85,7 +85,7 @@ namespace BitSerializer
 	 * @brief Determines if a value (number or string) can be serialized with a key using the specified archive.
 	 *
 	 * Detects whether the archive has a method matching:
-	 * `bool SerializeValue(const TKey&, TValue&)`.
+	 * `SerializationResult SerializeValue(const TKey&, TValue&)`.
 	 *
 	 * @tparam TArchive The archive type.
 	 * @tparam TValue   The value type to serialize.
@@ -96,7 +96,7 @@ namespace BitSerializer
 	{
 	private:
 		template <typename TObj, typename TVal>
-		static std::enable_if_t<std::is_same_v<bool, decltype(std::declval<TObj>().SerializeValue(std::declval<TKey>(), std::declval<TVal&>()))>, std::true_type> test(int);
+		static std::enable_if_t<std::is_same_v<SerializationResult, decltype(std::declval<TObj>().SerializeValue(std::declval<TKey>(), std::declval<TVal&>()))>, std::true_type> test(int);
 
 		template <typename, typename>
 		static std::false_type test(...);

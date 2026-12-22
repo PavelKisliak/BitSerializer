@@ -4,6 +4,7 @@
 *******************************************************************************/
 #pragma once
 #include <utility>
+#include "bitserializer/serialization_detail/archive_base.h"
 
 namespace BitSerializer::Detail
 {
@@ -14,7 +15,7 @@ namespace BitSerializer::Detail
 	 * The wrapper uses a free function.
 	 */
 	template <class TArchive, class TKey, class TNullable>
-	bool SerializeNullableValue(TArchive& archive, TKey&& key, TNullable& value)
+	SerializationResult SerializeNullableValue(TArchive& archive, TKey&& key, TNullable& value)
 	{
 		return Serialize(archive, std::forward<TKey>(key), value);
 	}
@@ -28,9 +29,9 @@ namespace BitSerializer::Detail
 	 * Standard nullable types provide specializations next to their serializers
 	 * (`types/std/optional.h`, `types/std/memory.h`).
 	 *
-	 * The serializer must return `false` for an empty or absent value
-	 * and leave the nullable empty.
-	 * A successful load must leave a value.
+	 * The serializer returns `Value` when a value was loaded or saved, `Null` for an explicit null,
+	 * `Absent` for an omitted value and `Skipped` when the value was skipped by a policy.
+	 * A non-`Value` load must leave the nullable empty.
 	 * The type must provide a const boolean conversion and `operator*` which returns a reference.
 	 * The dereference operator must be available for const and non-const values.
 	 * Exceptions from these operators propagate to the caller.
@@ -39,7 +40,7 @@ namespace BitSerializer::Detail
 	struct NullableSerializer
 	{
 		template <class TArchive, class TKey>
-		static bool Serialize(TArchive& archive, TKey&& key, TNullable& value)
+		static SerializationResult Serialize(TArchive& archive, TKey&& key, TNullable& value)
 		{
 			return SerializeNullableValue(archive, std::forward<TKey>(key), value);
 		}

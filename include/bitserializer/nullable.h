@@ -70,9 +70,13 @@ namespace BitSerializer
 	 * @brief Serializes a nullable value wrapped with `OmitIfNull`.
 	 *
 	 * When saving an empty value to a key-value archive, the key is not written at all.
+	 *
+	 * @return `SerializationResult::Absent` when an empty value is omitted on saving
+	 * to a non-CSV archive, otherwise the status returned by the wrapped nullable
+	 * serializer (`Value`, `Null`, `Absent` or `Skipped`).
 	 */
 	template <class TArchive, class TKey, class TNullable>
-	bool Serialize(TArchive& archive, TKey&& key, OmitIfNull<TNullable> wrapper)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, OmitIfNull<TNullable> wrapper)
 	{
 		if constexpr (TArchive::IsSaving())
 		{
@@ -80,7 +84,7 @@ namespace BitSerializer
 			if constexpr (!isPositionalFormat)
 			{
 				if (wrapper.IsEmpty()) {
-					return false;
+					return SerializationResult::Absent;
 				}
 			}
 		}

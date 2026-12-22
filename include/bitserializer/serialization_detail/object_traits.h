@@ -263,40 +263,40 @@ namespace BitSerializer {
 		 * for example `can_serialize_value_with_key_v` for variant alternatives.
 		 */
 		template <typename TKey, typename T>
-		bool SerializeValue(TKey&&, T&) noexcept
+		SerializationResult SerializeValue(TKey&&, T&) noexcept
 		{
 			++mSize;
-			return true;
+			return SerializationResult::Value;
 		}
 
 		/**
 		 * @brief Counts a value serialized without a key as a single field.
 		 */
 		template <typename T>
-		bool SerializeValue(T&) noexcept
+		SerializationResult SerializeValue(T&) noexcept
 		{
 			++mSize;
-			return true;
+			return SerializationResult::Value;
 		}
 
 		// The scope methods keep the low-level archive interface available
 		// for capability checks of nested object and array alternatives.
 		template <typename TKey>
 		ArchiveScope<TArchive::GetMode()> OpenObjectScope(TKey&&, size_t) noexcept {
-			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened{});
+			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened<>{});
 		}
 
 		ArchiveScope<TArchive::GetMode()> OpenObjectScope(size_t) noexcept {
-			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened{});
+			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened<>{});
 		}
 
 		template <typename TKey>
 		ArchiveScope<TArchive::GetMode()> OpenArrayScope(TKey&&, size_t) noexcept {
-			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened{});
+			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened<>{});
 		}
 
 		ArchiveScope<TArchive::GetMode()> OpenArrayScope(size_t) noexcept {
-			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened{});
+			return ArchiveScope<TArchive::GetMode()>(GetContext(), ScopeUnopened<>{});
 		}
 
 		template <class TValue>

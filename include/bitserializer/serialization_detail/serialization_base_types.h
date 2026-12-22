@@ -17,7 +17,7 @@ namespace BitSerializer
 	// Serialize fundamental types
 	//-----------------------------------------------------------------------------
 	template <typename TArchive, typename TKey, typename TValue, std::enable_if_t<std::is_fundamental_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TKey&& key, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, TValue& value)
 	{
 		constexpr auto hasValueWithKeySupport = can_serialize_value_with_key_v<TArchive, TValue, TKey>;
 		static_assert(hasValueWithKeySupport, "BitSerializer. The archive doesn't support serialize fundamental type with key on this level.");
@@ -26,12 +26,12 @@ namespace BitSerializer
 			return archive.SerializeValue(std::forward<TKey>(key), value);
 		}
 		else {
-			return false;
+			return SerializationResult::Skipped;
 		}
 	}
 
 	template <typename TArchive, typename TValue, std::enable_if_t<std::is_fundamental_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TValue& value)
 	{
 		constexpr auto hasValueTypeSupport = can_serialize_value_v<TArchive, TValue>;
 		static_assert(hasValueTypeSupport, "BitSerializer. The archive doesn't support serialize fundamental type without key on this level.");
@@ -40,7 +40,7 @@ namespace BitSerializer
 			return archive.SerializeValue(value);
 		}
 		else {
-			return false;
+			return SerializationResult::Skipped;
 		}
 	}
 
@@ -48,7 +48,7 @@ namespace BitSerializer
 	// Serialize std::byte
 	//-----------------------------------------------------------------------------
 	template <typename TArchive, typename TKey>
-	bool Serialize(TArchive& archive, TKey&& key, std::byte& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::byte& value)
 	{
 		constexpr auto hasValueWithKeySupport = can_serialize_value_with_key_v<TArchive, unsigned char, TKey>;
 		static_assert(hasValueWithKeySupport, "BitSerializer. The archive doesn't support serialize `std::byte` with key on this level.");
@@ -58,12 +58,11 @@ namespace BitSerializer
 			unsigned char temp;
 			if constexpr (TArchive::IsLoading())
 			{
-				if (archive.SerializeValue(std::forward<TKey>(key), temp))
-				{
+				const auto result = archive.SerializeValue(std::forward<TKey>(key), temp);
+				if (result == SerializationResult::Value) {
 					value = static_cast<std::byte>(temp);
-					return true;
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -74,7 +73,7 @@ namespace BitSerializer
 	}
 
 	template <typename TArchive>
-	bool Serialize(TArchive& archive, std::byte& value)
+	SerializationResult Serialize(TArchive& archive, std::byte& value)
 	{
 		constexpr auto hasValueTypeSupport = can_serialize_value_v<TArchive, unsigned char>;
 		static_assert(hasValueTypeSupport, "BitSerializer. The archive doesn't support serialize `std::byte` without key on this level.");
@@ -84,12 +83,11 @@ namespace BitSerializer
 			unsigned char temp;
 			if constexpr (TArchive::IsLoading())
 			{
-				if (archive.SerializeValue(temp))
-				{
+				const auto result = archive.SerializeValue(temp);
+				if (result == SerializationResult::Value) {
 					value = static_cast<std::byte>(temp);
-					return true;
 				}
-				return false;
+				return result;
 			}
 			else
 			{
@@ -103,7 +101,7 @@ namespace BitSerializer
 	// Serialize nullptr type
 	//-----------------------------------------------------------------------------
 	template <typename TArchive, typename TKey>
-	bool Serialize(TArchive& archive, TKey&& key, std::nullptr_t& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::nullptr_t& value)
 	{
 		constexpr auto hasValueWithKeySupport = can_serialize_value_with_key_v<TArchive, std::nullptr_t, TKey>;
 		static_assert(hasValueWithKeySupport, "BitSerializer. The archive doesn't support serialize nullptr type with key on this level.");
@@ -112,12 +110,12 @@ namespace BitSerializer
 			return archive.SerializeValue(std::forward<TKey>(key), value);
 		}
 		else {
-			return false;
+			return SerializationResult::Skipped;
 		}
 	}
 
 	template <typename TArchive>
-	bool Serialize(TArchive& archive, std::nullptr_t& value)
+	SerializationResult Serialize(TArchive& archive, std::nullptr_t& value)
 	{
 		constexpr auto hasValueTypeSupport = can_serialize_value_v<TArchive, std::nullptr_t>;
 		static_assert(hasValueTypeSupport, "BitSerializer. The archive doesn't support serialize nullptr type without key on this level.");
@@ -126,7 +124,7 @@ namespace BitSerializer
 			return archive.SerializeValue(value);
 		}
 		else {
-			return false;
+			return SerializationResult::Skipped;
 		}
 	}
 
@@ -166,12 +164,12 @@ namespace BitSerializer
 		 * @param archive   Archive used for serialization.
 		 * @param key       The key associated with the value.
 		 * @param value     Reference to the string_view being serialized.
-		 * @return true if serialization succeeded, false otherwise.
+		 * @return Serialization status of the operation.
 		 *
 		 * @important The deserialized value will be valid until the next call.
 		 */
 		template <class TArchive, typename TKey, typename TSym>
-		bool SerializeString(TArchive& archive, TKey&& key, std::basic_string_view<TSym>& value)
+		SerializationResult SerializeString(TArchive& archive, TKey&& key, std::basic_string_view<TSym>& value)
 		{
 			using archive_string_view = typename TArchive::string_view_type;
 
@@ -189,12 +187,11 @@ namespace BitSerializer
 				archive_string_view archiveStringView;
 				if constexpr (TArchive::IsLoading())
 				{
-					if (archive.SerializeValue(std::forward<TKey>(key), archiveStringView))
-					{
+					const auto result = archive.SerializeValue(std::forward<TKey>(key), archiveStringView);
+					if (result == SerializationResult::Value) {
 						TranscodeStringByPolicy(archiveStringView, value, archive.GetContext());
-						return true;
 					}
-					return false;
+					return result;
 				}
 				else
 				{
@@ -211,12 +208,12 @@ namespace BitSerializer
 		 *
 		 * @param archive   Archive used for serialization.
 		 * @param value     Reference to the string_view being serialized.
-		 * @return true if serialization succeeded, false otherwise.
+		 * @return Serialization status of the operation.
 		 *
 		 * @important The deserialized value will be valid until the next call.
 		 */
 		template <class TArchive, typename TSym>
-		bool SerializeString(TArchive& archive, std::basic_string_view<TSym>& value)
+		SerializationResult SerializeString(TArchive& archive, std::basic_string_view<TSym>& value)
 		{
 			using archive_string_view = typename TArchive::string_view_type;
 
@@ -234,12 +231,11 @@ namespace BitSerializer
 				archive_string_view archiveStringView;
 				if constexpr (TArchive::IsLoading())
 				{
-					if (archive.SerializeValue(archiveStringView))
-					{
+					const auto result = archive.SerializeValue(archiveStringView);
+					if (result == SerializationResult::Value) {
 						TranscodeStringByPolicy(archiveStringView, value, archive.GetContext());
-						return true;
 					}
-					return false;
+					return result;
 				}
 				else
 				{
@@ -278,18 +274,18 @@ namespace BitSerializer
 	 * @param archive   Archive used for serialization.
 	 * @param key       The key associated with the value.
 	 * @param value     Reference to the string-like value being serialized.
-	 * @return true if serialization succeeded, false otherwise.
+	 * @return Serialization status of the operation.
 	 */
 	template <class TArchive, typename TKey, class TValue, std::enable_if_t<Convert::Detail::is_string_type_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TKey&& key, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, TValue& value)
 	{
 		using namespace Convert::Detail;
 
 		// Prefer the archive's direct value overload when it supports this string type
 		if constexpr (can_serialize_value_with_key_v<TArchive, TValue, TKey>)
 		{
-			const bool result = archive.SerializeValue(std::forward<TKey>(key), value);
-			if (result) {
+			const auto result = archive.SerializeValue(std::forward<TKey>(key), value);
+			if (result == SerializationResult::Value) {
 				Detail::TrimStringLikeIfNeeded(archive, value);
 			}
 			return result;
@@ -297,15 +293,15 @@ namespace BitSerializer
 		else if constexpr (TArchive::IsLoading())
 		{
 			auto stringView = StringViewOf(value);
-			if (Detail::SerializeString(archive, std::forward<TKey>(key), stringView))
+			const auto result = Detail::SerializeString(archive, std::forward<TKey>(key), stringView);
+			if (result == SerializationResult::Value)
 			{
 				if (archive.GetOptions().trimStringFields) {
 					Text::TrimWhitespace(stringView);
 				}
 				AssignString(value, stringView);
-				return true;
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -323,18 +319,18 @@ namespace BitSerializer
 	 *
 	 * @param archive   Archive used for serialization.
 	 * @param value     Reference to the string-like value being serialized.
-	 * @return true if serialization succeeded, false otherwise.
+	 * @return Serialization status of the operation.
 	 */
 	template <class TArchive, class TValue, std::enable_if_t<Convert::Detail::is_string_type_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TValue& value)
 	{
 		using namespace Convert::Detail;
 
 		// Prefer the archive's direct value overload when it supports this string type
 		if constexpr (can_serialize_value_v<TArchive, TValue>)
 		{
-			const bool result = archive.SerializeValue(value);
-			if (result) {
+			const auto result = archive.SerializeValue(value);
+			if (result == SerializationResult::Value) {
 				Detail::TrimStringLikeIfNeeded(archive, value);
 			}
 			return result;
@@ -342,15 +338,15 @@ namespace BitSerializer
 		else if constexpr (TArchive::IsLoading())
 		{
 			auto stringView = StringViewOf(value);
-			if (Detail::SerializeString(archive, stringView))
+			const auto result = Detail::SerializeString(archive, stringView);
+			if (result == SerializationResult::Value)
 			{
 				if (archive.GetOptions().trimStringFields) {
 					Text::TrimWhitespace(stringView);
 				}
 				AssignString(value, stringView);
-				return true;
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -368,10 +364,10 @@ namespace BitSerializer
 	 * @param archive   Archive used for serialization.
 	 * @param key       The key associated with the value.
 	 * @param value     Reference to the string view being serialized.
-	 * @return true if serialization succeeded, false otherwise.
+	 * @return Serialization status of the operation.
 	 */
 	template <class TArchive, typename TKey, typename TSym>
-	bool Serialize(TArchive& archive, TKey&& key, std::basic_string_view<TSym>& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::basic_string_view<TSym>& value)
 	{
 		static_assert(!TArchive::IsLoading(),
 			"BitSerializer. Loading into std::basic_string_view is not supported; use std::basic_string instead.");
@@ -386,10 +382,10 @@ namespace BitSerializer
 	 *
 	 * @param archive   Archive used for serialization.
 	 * @param value     Reference to the string view being serialized.
-	 * @return true if serialization succeeded, false otherwise.
+	 * @return Serialization status of the operation.
 	 */
 	template <class TArchive, typename TSym>
-	bool Serialize(TArchive& archive, std::basic_string_view<TSym>& value)
+	SerializationResult Serialize(TArchive& archive, std::basic_string_view<TSym>& value)
 	{
 		static_assert(!TArchive::IsLoading(),
 			"BitSerializer. Loading into std::basic_string_view is not supported; use std::basic_string instead.");
@@ -400,16 +396,16 @@ namespace BitSerializer
 	// Serialize enum types
 	//-----------------------------------------------------------------------------
 	template <class TArchive, typename TKey, class TValue, std::enable_if_t<std::is_enum_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TKey&& key, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, TValue& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string_view stringView;
-			if (Detail::SerializeString(archive, std::forward<TKey>(key), stringView))
-			{
+			const auto result = Detail::SerializeString(archive, std::forward<TKey>(key), stringView);
+			if (result == SerializationResult::Value) {
 				return Detail::ConvertByPolicy(stringView, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -428,16 +424,16 @@ namespace BitSerializer
 	}
 
 	template <class TArchive, class TValue, std::enable_if_t<std::is_enum_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TValue& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string_view stringView;
-			if (Detail::SerializeString(archive, stringView))
-			{
+			const auto result = Detail::SerializeString(archive, stringView);
+			if (result == SerializationResult::Value) {
 				return Detail::ConvertByPolicy(stringView, value, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
 			}
-			return false;
+			return result;
 		}
 		else
 		{
@@ -483,7 +479,7 @@ namespace BitSerializer
 	};
 
 	template <class TArchive, typename TKey, class TValue>
-	bool Serialize(TArchive& archive, TKey&& key, EnumAsInteger<TValue> value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, EnumAsInteger<TValue> value)
 	{
 		using TUnderlying = typename EnumAsInteger<TValue>::value_type;
 		if constexpr (TArchive::IsSaving())
@@ -494,17 +490,16 @@ namespace BitSerializer
 		else
 		{
 			TUnderlying underlying{};
-			if (Serialize(archive, std::forward<TKey>(key), underlying))
-			{
+			const auto result = Serialize(archive, std::forward<TKey>(key), underlying);
+			if (result == SerializationResult::Value) {
 				value.value = static_cast<TValue>(underlying);
-				return true;
 			}
-			return false;
+			return result;
 		}
 	}
 
 	template <class TArchive, class TValue>
-	bool Serialize(TArchive& archive, EnumAsInteger<TValue> value)
+	SerializationResult Serialize(TArchive& archive, EnumAsInteger<TValue> value)
 	{
 		using TUnderlying = typename EnumAsInteger<TValue>::value_type;
 		if constexpr (TArchive::IsSaving())
@@ -515,12 +510,11 @@ namespace BitSerializer
 		else
 		{
 			TUnderlying underlying{};
-			if (Serialize(archive, underlying))
-			{
+			const auto result = Serialize(archive, underlying);
+			if (result == SerializationResult::Value) {
 				value.value = static_cast<TValue>(underlying);
-				return true;
 			}
-			return false;
+			return result;
 		}
 	}
 
@@ -528,7 +522,7 @@ namespace BitSerializer
 	// Serialize classes
 	//------------------------------------------------------------------------------
 	template <class TArchive, typename TKey, typename TValue, std::enable_if_t<(std::is_class_v<TValue> || std::is_union_v<TValue>) && !Convert::Detail::is_string_type_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TKey&& key, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, TValue& value)
 	{
 		constexpr auto hasArchiveBuiltInSerialize = can_serialize_value_with_key_v<TArchive, TValue, TKey>;
 		constexpr auto hasSerializeMethod = has_serialize_method_v<TValue>;
@@ -563,7 +557,7 @@ namespace BitSerializer
 					if (objectScope) {
 						value.Serialize(objectScope);
 					}
-					return objectScope.IsOpened();
+					return objectScope.GetResult();
 				}
 			}
 			else if constexpr (hasGlobalSerializeObject)
@@ -578,7 +572,7 @@ namespace BitSerializer
 					if (objectScope) {
 						SerializeObject(objectScope, value);
 					}
-					return objectScope.IsOpened();
+					return objectScope.GetResult();
 				}
 			}
 			else if constexpr (hasGlobalSerializeArray)
@@ -605,10 +599,13 @@ namespace BitSerializer
 				if constexpr (hasBinaryWithKeySupport && isBinaryContainer)
 				{
 					auto binaryScope = archive.OpenBinaryScope(key, arraySize);
-					if (binaryScope)
+					if (binaryScope.GetResult() != SerializationResult::Skipped)
 					{
-						SerializeArray(binaryScope, value);
-						return true;
+						if (binaryScope)
+						{
+							SerializeArray(binaryScope, value);
+						}
+						return binaryScope.GetResult();
 					}
 				}
 				if constexpr (hasArrayWithKeySupport)
@@ -617,14 +614,22 @@ namespace BitSerializer
 					if (arrayScope) {
 						SerializeArray(arrayScope, value);
 					}
-					return arrayScope.IsOpened();
+					return arrayScope.GetResult();
+				}
+				else
+				{
+					return SerializationResult::Skipped;
 				}
 			}
+		}
+		else
+		{
+			return SerializationResult::Skipped;
 		}
 	}
 
 	template <class TArchive, class TValue, std::enable_if_t<(std::is_class_v<TValue> || std::is_union_v<TValue>) && !Convert::Detail::is_string_type_v<TValue>, int> = 0>
-	bool Serialize(TArchive& archive, TValue& value)
+	SerializationResult Serialize(TArchive& archive, TValue& value)
 	{
 		constexpr auto hasArchiveBuiltInSerialize = can_serialize_value_v<TArchive, TValue>;
 		constexpr auto hasSerializeMethod = has_serialize_method_v<TValue>;
@@ -659,7 +664,7 @@ namespace BitSerializer
 					if (objectScope) {
 						value.Serialize(objectScope);
 					}
-					return objectScope.IsOpened();
+					return objectScope.GetResult();
 				}
 			}
 			else if constexpr (hasGlobalSerializeObject)
@@ -674,7 +679,7 @@ namespace BitSerializer
 					if (objectScope) {
 						SerializeObject(objectScope, value);
 					}
-					return objectScope.IsOpened();
+					return objectScope.GetResult();
 				}
 			}
 			else if constexpr (hasGlobalSerializeArray)
@@ -700,10 +705,13 @@ namespace BitSerializer
 				if constexpr (hasBinarySupport && isBinaryContainer)
 				{
 					auto binaryScope = archive.OpenBinaryScope(arraySize);
-					if (binaryScope)
+					if (binaryScope.GetResult() != SerializationResult::Skipped)
 					{
-						SerializeArray(binaryScope, value);
-						return true;
+						if (binaryScope)
+						{
+							SerializeArray(binaryScope, value);
+						}
+						return binaryScope.GetResult();
 					}
 				}
 				if constexpr (hasArraySupport)
@@ -712,9 +720,17 @@ namespace BitSerializer
 					if (arrayScope) {
 						SerializeArray(arrayScope, value);
 					}
-					return arrayScope.IsOpened();
+					return arrayScope.GetResult();
+				}
+				else
+				{
+					return SerializationResult::Skipped;
 				}
 			}
+		}
+		else
+		{
+			return SerializationResult::Skipped;
 		}
 	}
 
@@ -723,10 +739,10 @@ namespace BitSerializer
 	 *
 	 * @param archive   Archive used for serialization.
 	 * @param value     Reference to the `BaseObject` wrapper containing the base class instance.
-	 * @return true if serialization succeeded, false otherwise.
+	 * @return Serialization status of the operation.
 	 */
 	template <typename TArchive, class TBase>
-	bool Serialize(TArchive& archive, BaseObject<TBase>& value)
+	SerializationResult Serialize(TArchive& archive, BaseObject<TBase>& value)
 	{
 		constexpr auto isObjectScope = is_object_scope_v<TArchive, typename TArchive::key_type>;
 		constexpr auto hasSerializeMethod = has_serialize_method_v<TBase>;
@@ -745,13 +761,17 @@ namespace BitSerializer
 			if constexpr (hasSerializeMethod)
 			{
 				value.object.Serialize(archive);
-				return true;
+				return SerializationResult::Value;
 			}
-			else if constexpr (hasGlobalSerializeObject)
+			else
 			{
 				SerializeObject(archive, value.object);
-				return true;
+				return SerializationResult::Value;
 			}
+		}
+		else
+		{
+			return SerializationResult::Skipped;
 		}
 	}
 
@@ -767,10 +787,10 @@ namespace BitSerializer
 		 * @param arrayScope Archive scope used for array serialization.
 		 * @param startIt    Start iterator.
 		 * @param endIt      End iterator.
-		 * @return true if serialization succeeded, false otherwise.
+		 * @return `SerializationResult::Value` when serialization succeeded.
 		 */
 		template<typename TArchive, typename TIterator>
-		bool SerializeFixedSizeArray(TArchive& arrayScope, TIterator startIt, TIterator endIt)
+		SerializationResult SerializeFixedSizeArray(TArchive& arrayScope, TIterator startIt, TIterator endIt)
 		{
 			if constexpr (TArchive::IsLoading())
 			{
@@ -793,12 +813,12 @@ namespace BitSerializer
 					Serialize(arrayScope, *it);
 				}
 			}
-			return true;
+			return SerializationResult::Value;
 		}
 	}
 
 	template<typename TArchive, typename TKey, typename TValue, size_t ArraySize>
-	bool Serialize(TArchive& archive, TKey&& key, TValue(&cont)[ArraySize])
+	SerializationResult Serialize(TArchive& archive, TKey&& key, TValue(&cont)[ArraySize])
 	{
 		constexpr auto hasArrayWithKeySupport = can_serialize_array_with_key_v<TArchive, TKey>;
 		constexpr auto hasBinaryWithKeySupport = TArchive::is_binary && can_serialize_binary_with_key_v<TArchive, TKey>;
@@ -809,23 +829,31 @@ namespace BitSerializer
 		// remains intact for the array-scope fallback below.
 		if constexpr (hasBinaryWithKeySupport && isBinaryArray)
 		{
-			if (auto arrayScope = archive.OpenBinaryScope(key, ArraySize))
+			auto binaryScope = archive.OpenBinaryScope(key, ArraySize);
+			if (binaryScope.GetResult() != SerializationResult::Skipped)
 			{
-				return Detail::SerializeFixedSizeArray(arrayScope, std::begin(cont), std::end(cont));
+				if (binaryScope) {
+					return Detail::SerializeFixedSizeArray(binaryScope, std::begin(cont), std::end(cont));
+				}
+				return binaryScope.GetResult();
 			}
 		}
 		if constexpr (hasArrayWithKeySupport)
 		{
-			if (auto arrayScope = archive.OpenArrayScope(std::forward<TKey>(key), ArraySize))
-			{
+			auto arrayScope = archive.OpenArrayScope(std::forward<TKey>(key), ArraySize);
+			if (arrayScope) {
 				return Detail::SerializeFixedSizeArray(arrayScope, std::begin(cont), std::end(cont));
 			}
+			return arrayScope.GetResult();
 		}
-		return false;
+		else
+		{
+			return SerializationResult::Skipped;
+		}
 	}
 
 	template<typename TArchive, typename TValue, size_t ArraySize>
-	bool Serialize(TArchive& archive, TValue(&cont)[ArraySize])
+	SerializationResult Serialize(TArchive& archive, TValue(&cont)[ArraySize])
 	{
 		constexpr auto hasArraySupport = can_serialize_array_v<TArchive>;
 		constexpr auto hasBinarySupport = TArchive::is_binary && can_serialize_binary_v<TArchive>;
@@ -835,33 +863,41 @@ namespace BitSerializer
 		// Try to serialize as binary first
 		if constexpr (hasBinarySupport && isBinaryArray)
 		{
-			if (auto arrayScope = archive.OpenBinaryScope(ArraySize))
+			auto binaryScope = archive.OpenBinaryScope(ArraySize);
+			if (binaryScope.GetResult() != SerializationResult::Skipped)
 			{
-				return Detail::SerializeFixedSizeArray(arrayScope, std::begin(cont), std::end(cont));
+				if (binaryScope) {
+					return Detail::SerializeFixedSizeArray(binaryScope, std::begin(cont), std::end(cont));
+				}
+				return binaryScope.GetResult();
 			}
 		}
 		if constexpr (hasArraySupport)
 		{
-			if (auto arrayScope = archive.OpenArrayScope(ArraySize))
-			{
+			auto arrayScope = archive.OpenArrayScope(ArraySize);
+			if (arrayScope) {
 				return Detail::SerializeFixedSizeArray(arrayScope, std::begin(cont), std::end(cont));
 			}
+			return arrayScope.GetResult();
 		}
-		return false;
+		else
+		{
+			return SerializationResult::Skipped;
+		}
 	}
 
 	//-----------------------------------------------------------------------------
 	// Serialize constant values (only saving is allowed)
 	//-----------------------------------------------------------------------------
 	template <typename TArchive, typename TKey, typename TValue>
-	bool Serialize(TArchive& archive, TKey&& key, const TValue& value)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, const TValue& value)
 	{
 		static_assert(!TArchive::IsLoading(), "BitSerializer. Cannot load into constant object.");
 		return Serialize(archive, std::forward<TKey>(key), const_cast<TValue&>(value));
 	}
 
 	template <typename TArchive, typename TValue>
-	bool Serialize(TArchive& archive, const TValue& value)
+	SerializationResult Serialize(TArchive& archive, const TValue& value)
 	{
 		static_assert(!TArchive::IsLoading(), "BitSerializer. Cannot load into constant object.");
 		return Serialize(archive, const_cast<TValue&>(value));

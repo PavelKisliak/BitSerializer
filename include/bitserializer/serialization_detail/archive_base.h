@@ -3,6 +3,7 @@
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
 #pragma once
+#include <cstdint>
 #include <tuple>
 #include "bitserializer/serialization_detail/serialization_context.h"
 #include "bitserializer/conversion_detail/convert_enum.h"
@@ -47,15 +48,50 @@ namespace BitSerializer
 	using SupportedKeyTypes = std::tuple<KeyTypes...>;
 
 	/**
+	 * @brief Result of loading or saving a value through an archive.
+	 *
+	 * `Absent` - the key/element does not exist on load, or the value was intentionally omitted on save.
+	 * `Null` - the key/element exists with a null value on load.
+	 * `Value` - the value was loaded or saved successfully.
+	 * `Skipped` - a present value was skipped by a policy on load, or the value was not written on save.
+	 */
+	enum class SerializationResult : uint8_t
+	{
+		Absent,
+		Null,
+		Value,
+		Skipped
+	};
+
+	/**
+	 * @brief Determines whether a serialization result means that a value was loaded or saved.
+	 */
+	[[nodiscard]] constexpr bool IsLoaded(SerializationResult result) noexcept
+	{
+		return result == SerializationResult::Value;
+	}
+
+	/**
 	 * @brief Tag for constructing an archive scope in the "not opened" state.
 	 *
 	 * Archive scopes are returned by value from `Open*Scope()` methods even when the underlying
-	 * value cannot be opened (e.g. a type mismatch). In that case the scope is constructed with
-	 * this tag, so it is considered not opened (`IsOpened() == false`).
+	 * value cannot be opened (e.g. a type mismatch). In that case the returned scope uses this tag
+	 * and carries the serialization result describing why it wasn't opened;
+	 * it is considered not opened (`IsOpened() == false`).
+	 *
+	 * `SerializationResult::Value` is rejected at compile time.
+	 *
+	 * @tparam TResult Serialization status describing why the scope was not opened.
 	 */
+	template <SerializationResult TResult = SerializationResult::Skipped>
 	struct ScopeUnopened
 	{
-		explicit constexpr ScopeUnopened() = default;
+		static_assert(TResult != SerializationResult::Value,
+			"BitSerializer. ScopeUnopened cannot carry the Value status.");
+
+		static constexpr SerializationResult result = TResult;
+
+		constexpr explicit ScopeUnopened() noexcept = default;
 	};
 
 	/**
@@ -76,8 +112,10 @@ namespace BitSerializer
 		{
 		}
 
-		ArchiveScope(SerializationContext& serializationContext, ScopeUnopened) noexcept
+		template <SerializationResult TResult>
+		ArchiveScope(SerializationContext& serializationContext, ScopeUnopened<TResult>) noexcept
 			: mSerializationContext(serializationContext)
+			, mResult(TResult)
 			, mIsOpened(false)
 		{
 		}
@@ -101,6 +139,14 @@ namespace BitSerializer
 		explicit operator bool() const noexcept { return mIsOpened; }
 
 		/**
+		 * @brief Returns the result of opening this scope.
+		 *
+		 * An opened scope always has `SerializationResult::Value`; an unopened scope carries
+		 * `Absent`, `Null` or `Skipped`.
+		 */
+		[[nodiscard]] SerializationResult GetResult() const noexcept { return mResult; }
+
+		/**
 		 * @brief Returns the estimated number of elements to load (for reserving the size of containers).
 		 *
 		 * The default implementation returns `0`, which means that the size is unknown.
@@ -116,6 +162,7 @@ namespace BitSerializer
 
 	private:
 		SerializationContext& mSerializationContext;
+		SerializationResult mResult = SerializationResult::Value;
 		bool mIsOpened = true;
 	};
 
@@ -202,63 +249,64 @@ namespace BitSerializer
 		 * @param[out] targetValue Converted value will be stored here.
 		 * @param[in] mismatchedTypesPolicy Policy for handling mismatched types.
 		 * @param[in] overflowNumberPolicy Policy for handling numeric overflows.
-		 * @return true if conversion succeeded, false otherwise.
+		 * @return `SerializationResult::Value` if conversion succeeded, `SerializationResult::Skipped` otherwise.
 		 * @throws SerializationException Depending on policy.
 		 */
 		template <typename TSource, typename TTarget>
-		bool ConvertByPolicy(TSource&& sourceValue, TTarget& targetValue, MismatchedTypesPolicy mismatchedTypesPolicy, OverflowNumberPolicy overflowNumberPolicy)
+		[[nodiscard]] SerializationResult ConvertByPolicy(TSource&& sourceValue, TTarget& targetValue, MismatchedTypesPolicy mismatchedTypesPolicy, OverflowNumberPolicy overflowNumberPolicy)
 		{
-			try
-			{
-				if constexpr (Convert::IsConvertible<TSource, TTarget>())
-				{
-					targetValue = Convert::To<TTarget>(std::forward<TSource>(sourceValue));
-					return true;
-				}
-				else
-				{
-					if (mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
-					{
-						throw SerializationException(SerializationErrorCode::MismatchedTypes,
-							"The target field type does not match the value being loaded");
-					}
-				}
-			}
-			catch (const std::invalid_argument&)
+			if constexpr (!Convert::IsConvertible<TSource, TTarget>())
 			{
 				if (mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
 				{
-					if constexpr (std::is_enum_v<TSource>)
-					{
-						if (Convert::Detail::EnumRegistry<TSource>::IsRegistered())
-						{
-							throw SerializationException(SerializationErrorCode::UnregisteredEnum,
-								"Enum value (" + Convert::ToString(static_cast<std::underlying_type_t<TSource>>(sourceValue)) + ") is invalid or not registered");
-						}
-						throw SerializationException(SerializationErrorCode::UnregisteredEnum);
-					}
-					else
-					{
-						throw SerializationException(SerializationErrorCode::MismatchedTypes,
-							"The target field type does not match the value being loaded");
-					}
+					throw SerializationException(SerializationErrorCode::MismatchedTypes,
+						"The target field type does not match the value being loaded");
 				}
+				return SerializationResult::Skipped;
 			}
-			catch (const std::out_of_range&)
+			else
 			{
-				if (overflowNumberPolicy == OverflowNumberPolicy::ThrowError)
+				try
 				{
-					throw SerializationException(SerializationErrorCode::Overflow,
-						"The target field range is insufficient for the value being loaded");
+					targetValue = Convert::To<TTarget>(std::forward<TSource>(sourceValue));
+					return SerializationResult::Value;
 				}
+				catch (const std::invalid_argument&)
+				{
+					if (mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
+					{
+						if constexpr (std::is_enum_v<TSource>)
+						{
+							if (Convert::Detail::EnumRegistry<TSource>::IsRegistered())
+							{
+								throw SerializationException(SerializationErrorCode::UnregisteredEnum,
+									"Enum value (" + Convert::ToString(static_cast<std::underlying_type_t<TSource>>(sourceValue)) + ") is invalid or not registered");
+							}
+							throw SerializationException(SerializationErrorCode::UnregisteredEnum);
+						}
+						else
+						{
+							throw SerializationException(SerializationErrorCode::MismatchedTypes,
+								"The target field type does not match the value being loaded");
+						}
+					}
+				}
+				catch (const std::out_of_range&)
+				{
+					if (overflowNumberPolicy == OverflowNumberPolicy::ThrowError)
+					{
+						throw SerializationException(SerializationErrorCode::Overflow,
+							"The target field range is insufficient for the value being loaded");
+					}
+				}
+				catch (const SerializationException&) {
+					throw;
+				}
+				catch (...) {
+					throw SerializationException(SerializationErrorCode::ParsingError, "Unknown error while converting value");
+				}
+				return SerializationResult::Skipped;
 			}
-			catch (const SerializationException&) {
-				throw;
-			}
-			catch (...) {
-				throw SerializationException(SerializationErrorCode::ParsingError, "Unknown error while converting value");
-			}
-			return false;
 		}
 	}
 }

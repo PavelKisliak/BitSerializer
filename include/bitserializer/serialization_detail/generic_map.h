@@ -183,7 +183,7 @@ namespace BitSerializer::Detail
 				{
 					// Convert archive key to target map's key type
 					typename TMap::key_type key;
-					if (ConvertByPolicy(archiveKey, key, scope.GetOptions().mismatchedTypesPolicy, scope.GetOptions().overflowNumberPolicy))
+					if (IsLoaded(ConvertByPolicy(archiveKey, key, scope.GetOptions().mismatchedTypesPolicy, scope.GetOptions().overflowNumberPolicy)))
 					{
 						hint = LoadMapEntry(cont, std::move(key), mapLoadMode, hint,
 							[&scope, &archiveKey](auto& value) { Serialize(scope, archiveKey, value); });
@@ -239,7 +239,7 @@ namespace BitSerializer::Detail
 						{
 							// Convert archive key to target map's key type
 							TKey key;
-							if (ConvertByPolicy(archiveKey, key, objectScope.GetOptions().mismatchedTypesPolicy, objectScope.GetOptions().overflowNumberPolicy))
+							if (IsLoaded(ConvertByPolicy(archiveKey, key, objectScope.GetOptions().mismatchedTypesPolicy, objectScope.GetOptions().overflowNumberPolicy)))
 							{
 								hint = LoadMapEntry(targetMap, std::move(key), mapLoadMode, hint,
 									[&objectScope, &archiveKey](auto& value) { Serialize(objectScope, archiveKey, value); });
@@ -307,7 +307,7 @@ namespace BitSerializer::Detail
 					if (objectScope)
 					{
 						TKey key;
-						if (Serialize(objectScope, keyField, key))
+						if (Serialize(objectScope, keyField, key) == SerializationResult::Value)
 						{
 							hint = LoadMapEntry(targetMap, std::move(key), mapLoadMode, hint,
 								[&objectScope, &valueField](auto& value) { Serialize(objectScope, valueField, value); });

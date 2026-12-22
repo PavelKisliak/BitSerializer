@@ -115,7 +115,7 @@ namespace BitSerializer
 				const auto valueName = Detail::ToArchiveKey<TArchive>(valueKey);
 
 				index_type activeIndex = 0;
-				if (Serialize(archive, indexName, activeIndex))
+				if (Serialize(archive, indexName, activeIndex) == SerializationResult::Value)
 				{
 					SerializeVariantAlternative(archive, valueName, value, activeIndex);
 				}
@@ -153,7 +153,7 @@ namespace BitSerializer
 				const auto typeNameKey = Detail::ToArchiveKey<TArchive>(typeKey);
 				const auto valueName = Detail::ToArchiveKey<TArchive>(valueKey);
 
-				if (Serialize(archive, typeNameKey, typeName))
+				if (Serialize(archive, typeNameKey, typeName) == SerializationResult::Value)
 				{
 					const auto* entry = Registry::Find(typeName);
 					if (!entry)
@@ -214,7 +214,7 @@ namespace BitSerializer
 				std::string typeName;
 				const auto typeNameKey = Detail::ToArchiveKey<TArchive>(typeKey);
 
-				if (Serialize(archive, typeNameKey, typeName))
+				if (Serialize(archive, typeNameKey, typeName) == SerializationResult::Value)
 				{
 					const auto* entry = Registry::Find(typeName);
 					if (!entry)
@@ -263,7 +263,7 @@ namespace BitSerializer
 	 * by the same `null` value as `std::nullopt` and empty pointers.
 	 */
 	template <typename TArchive, typename TKey>
-	bool Serialize(TArchive& archive, TKey&& key, std::monostate&)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::monostate&)
 	{
 		std::nullptr_t nullValue = nullptr;
 		return Serialize(archive, std::forward<TKey>(key), nullValue);
@@ -273,7 +273,7 @@ namespace BitSerializer
 	 * @brief Serializes `std::monostate` without a key as `null`.
 	 */
 	template <typename TArchive>
-	bool Serialize(TArchive& archive, std::monostate&)
+	SerializationResult Serialize(TArchive& archive, std::monostate&)
 	{
 		std::nullptr_t nullValue = nullptr;
 		return Serialize(archive, nullValue);

@@ -14,18 +14,19 @@ namespace BitSerializer
 	 * @brief Serializes `std::unique_ptr`.
 	 */
 	template <class TArchive, typename TKey, class TValue>
-	bool Serialize(TArchive& archive, TKey&& key, std::unique_ptr<TValue>& ptr)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::unique_ptr<TValue>& ptr)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			if (!ptr) {
 				ptr = std::make_unique<TValue>();
 			}
-			if (Serialize(archive, std::forward<TKey>(key), *ptr)) {
-				return true;
+			const auto result = Serialize(archive, std::forward<TKey>(key), *ptr);
+			if (result == SerializationResult::Value) {
+				return result;
 			}
 			ptr.reset();
-			return false;
+			return result;
 		}
 		else
 		{
@@ -39,18 +40,19 @@ namespace BitSerializer
 	}
 
 	template<typename TArchive, typename TValue>
-	bool Serialize(TArchive& archive, std::unique_ptr<TValue>& ptr)
+	SerializationResult Serialize(TArchive& archive, std::unique_ptr<TValue>& ptr)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			if (!ptr) {
 				ptr = std::make_unique<TValue>();
 			}
-			if (Serialize(archive, *ptr)) {
-				return true;
+			const auto result = Serialize(archive, *ptr);
+			if (result == SerializationResult::Value) {
+				return result;
 			}
 			ptr.reset();
-			return false;
+			return result;
 		}
 		else
 		{
@@ -67,18 +69,19 @@ namespace BitSerializer
 	 * @brief Serializes `std::shared_ptr`.
 	 */
 	template <class TArchive, typename TKey, class TValue>
-	bool Serialize(TArchive& archive, TKey&& key, std::shared_ptr<TValue>& ptr)
+	SerializationResult Serialize(TArchive& archive, TKey&& key, std::shared_ptr<TValue>& ptr)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			if (!ptr) {
 				ptr = std::make_shared<TValue>();
 			}
-			if (Serialize(archive, std::forward<TKey>(key), *ptr)) {
-				return true;
+			const auto result = Serialize(archive, std::forward<TKey>(key), *ptr);
+			if (result == SerializationResult::Value) {
+				return result;
 			}
 			ptr.reset();
-			return false;
+			return result;
 		}
 		else
 		{
@@ -92,18 +95,19 @@ namespace BitSerializer
 	}
 
 	template<typename TArchive, typename TValue>
-	bool Serialize(TArchive& archive, std::shared_ptr<TValue>& ptr)
+	SerializationResult Serialize(TArchive& archive, std::shared_ptr<TValue>& ptr)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			if (!ptr) {
 				ptr = std::make_shared<TValue>();
 			}
-			if (Serialize(archive, *ptr)) {
-				return true;
+			const auto result = Serialize(archive, *ptr);
+			if (result == SerializationResult::Value) {
+				return result;
 			}
 			ptr.reset();
-			return false;
+			return result;
 		}
 		else
 		{
@@ -126,7 +130,7 @@ namespace BitSerializer::Detail
 			"BitSerializer. OmitIfNull supports std::unique_ptr with the default deleter only.");
 
 		template <class TArchive, class TKey>
-		static bool Serialize(TArchive& archive, TKey&& key, std::unique_ptr<TValue, TDeleter>& value)
+		static SerializationResult Serialize(TArchive& archive, TKey&& key, std::unique_ptr<TValue, TDeleter>& value)
 		{
 			return BitSerializer::Serialize(archive, std::forward<TKey>(key), value);
 		}
@@ -136,7 +140,7 @@ namespace BitSerializer::Detail
 	struct NullableSerializer<std::shared_ptr<TValue>>
 	{
 		template <class TArchive, class TKey>
-		static bool Serialize(TArchive& archive, TKey&& key, std::shared_ptr<TValue>& value)
+		static SerializationResult Serialize(TArchive& archive, TKey&& key, std::shared_ptr<TValue>& value)
 		{
 			return BitSerializer::Serialize(archive, std::forward<TKey>(key), value);
 		}

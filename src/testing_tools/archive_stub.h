@@ -171,13 +171,32 @@ namespace BitSerializer
 			}
 
 			/**
+			 * @brief Handles a value whose type doesn't match the target type.
+			 */
+			[[nodiscard]] static SerializationResult MismatchedTypesResult(const SerializationOptions& options)
+			{
+				if (options.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
+				{
+					throw SerializationException(SerializationErrorCode::MismatchedTypes,
+						"The type of target field does not match the value being loaded");
+				}
+				return SerializationResult::Skipped;
+			}
+
+			[[nodiscard]] static ScopeUnopened<SerializationResult::Skipped> MismatchedTypesScope(const SerializationOptions& options)
+			{
+				(void)MismatchedTypesResult(options);
+				return ScopeUnopened<SerializationResult::Skipped>{};
+			}
+
+			/**
 			 * @brief Loads a fundamental value from I/O data with type conversion policy.
 			 */
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-			bool LoadFundamentalValue(const TestIoData<TConfig>& ioData, T& value, const SerializationOptions& options)
+			SerializationResult LoadFundamentalValue(const TestIoData<TConfig>& ioData, T& value, const SerializationOptions& options)
 			{
 				if (std::holds_alternative<std::nullptr_t>(ioData)) {
-					return std::is_null_pointer_v<T>;
+					return std::is_null_pointer_v<T> ? SerializationResult::Value : SerializationResult::Null;
 				}
 
 				using Detail::ConvertByPolicy;
@@ -201,13 +220,7 @@ namespace BitSerializer
 					}
 				}
 
-				// NULL value deserialized from the archive is excluded from MismatchedTypesPolicy processing
-				if (!std::holds_alternative<std::nullptr_t>(ioData) && options.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
-				{
-					throw SerializationException(SerializationErrorCode::MismatchedTypes,
-						"The type of target field does not match the value being loaded");
-				}
-				return false;
+				return MismatchedTypesResult(options);
 			}
 
 			/**
@@ -239,21 +252,17 @@ namespace BitSerializer
 			/**
 			 * @brief Loads a string value from I/O data.
 			 */
-			static bool LoadString(const TestIoData<TConfig>& ioData, string_view_type& value, const SerializationOptions& options)
+			static SerializationResult LoadString(const TestIoData<TConfig>& ioData, string_view_type& value, const SerializationOptions& options)
 			{
 				if (std::holds_alternative<key_type>(ioData))
 				{
 					value = std::get<key_type>(ioData);
-					return true;
+					return SerializationResult::Value;
 				}
-
-				// NULL value deserialized from the archive is excluded from MismatchedTypesPolicy processing
-				if (!std::holds_alternative<std::nullptr_t>(ioData) && options.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
-				{
-					throw SerializationException(SerializationErrorCode::MismatchedTypes,
-						"The type of target field does not match the value being loaded");
+				if (std::holds_alternative<std::nullptr_t>(ioData)) {
+					return SerializationResult::Null;
 				}
-				return false;
+				return MismatchedTypesResult(options);
 			}
 
 			/**
@@ -267,21 +276,33 @@ namespace BitSerializer
 			/**
 			 * @brief Loads the stub's native string type directly.
 			 */
-			static bool LoadString(const TestIoData<TConfig>& ioData, key_type& value, const SerializationOptions& options)
+			static SerializationResult LoadString(const TestIoData<TConfig>& ioData, key_type& value, const SerializationOptions& options)
 			{
 				if (std::holds_alternative<key_type>(ioData))
 				{
 					value = std::get<key_type>(ioData);
-					return true;
+					return SerializationResult::Value;
 				}
+				if (std::holds_alternative<std::nullptr_t>(ioData)) {
+					return SerializationResult::Null;
+				}
+				return MismatchedTypesResult(options);
+			}
 
-				// NULL value deserialized from the archive is excluded from MismatchedTypesPolicy processing
-				if (!std::holds_alternative<std::nullptr_t>(ioData) && options.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
+			/**
+			 * @brief Loads a binary timestamp from I/O data.
+			 */
+			[[nodiscard]] static SerializationResult LoadTimestamp(const TestIoData<TConfig>& ioData, BinTimestamp& value, const SerializationOptions& options)
+			{
+				if (std::holds_alternative<BinTimestamp>(ioData))
 				{
-					throw SerializationException(SerializationErrorCode::MismatchedTypes,
-						"The type of target field does not match the value being loaded");
+					value = std::get<BinTimestamp>(ioData);
+					return SerializationResult::Value;
 				}
-				return false;
+				if (std::holds_alternative<std::nullptr_t>(ioData)) {
+					return SerializationResult::Null;
+				}
+				return MismatchedTypesResult(options);
 			}
 
 			/**
@@ -315,8 +336,9 @@ namespace BitSerializer
 				assert(std::holds_alternative<TestIoDataArrayPtr<TConfig>>(*this->mNode));
 			}
 
-			ArchiveStubArrayScope(ScopeUnopened, SerializationContext& context)
-				: ArchiveScope<TMode>(context, ScopeUnopened{})
+			template <SerializationResult TResult>
+			ArchiveStubArrayScope(ScopeUnopened<TResult> unopened, SerializationContext& context)
+				: ArchiveScope<TMode>(context, unopened)
 				, ArchiveStubScopeBase<TConfig>(nullptr)
 			{
 			}
@@ -341,7 +363,7 @@ namespace BitSerializer
 			/**
 			 * @brief Serializes a string value at the current array position.
 			 */
-			bool SerializeValue(string_view_type& value)
+			SerializationResult SerializeValue(string_view_type& value)
 			{
 				if (TestIoDataPtr<TConfig> ioData = LoadNextItem())
 				{
@@ -351,16 +373,16 @@ namespace BitSerializer
 					else
 					{
 						this->SaveString(*ioData, value);
-						return true;
+						return SerializationResult::Value;
 					}
 				}
-				return false;
+				return SerializationResult::Absent;
 			}
 
 			/**
 			 * @brief Serializes the stub's native string type at the current array position.
 			 */
-			bool SerializeValue(key_type& value)
+			SerializationResult SerializeValue(key_type& value)
 			{
 				if (TestIoDataPtr<TConfig> ioData = LoadNextItem())
 				{
@@ -370,17 +392,17 @@ namespace BitSerializer
 					else
 					{
 						this->SaveString(*ioData, value);
-						return true;
+						return SerializationResult::Value;
 					}
 				}
-				return false;
+				return SerializationResult::Absent;
 			}
 
 			/**
 			 * @brief Serializes a fundamental value at the current array position.
 			 */
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-			bool SerializeValue(T& value)
+			SerializationResult SerializeValue(T& value)
 			{
 				if (TestIoDataPtr<TConfig> ioData = LoadNextItem())
 				{
@@ -390,36 +412,31 @@ namespace BitSerializer
 					else
 					{
 						this->SaveFundamentalValue(*ioData, value);
-						return true;
+						return SerializationResult::Value;
 					}
 				}
-				return false;
+				return SerializationResult::Absent;
 			}
 
 			/**
 			 * @brief Serializes a timestamp value at the current array position.
 			 */
 			template <typename T, std::enable_if_t<std::is_object_v<T> && TConfig::has_timestamp && std::is_same_v<T, BinTimestamp>, int> = 0>
-			bool SerializeValue(T& value)
+			SerializationResult SerializeValue(T& value)
 			{
 				if (TestIoDataPtr<TConfig> ioData = LoadNextItem())
 				{
 					if constexpr (TMode == SerializeMode::Load)
 					{
-						if (std::holds_alternative<BinTimestamp>(*ioData))
-						{
-							value = std::get<BinTimestamp>(*ioData);
-							return true;
-						}
-						return false;
+						return this->LoadTimestamp(*ioData, value, this->GetOptions());
 					}
 					else
 					{
 						ioData->template emplace<BinTimestamp>(value);
-						return true;
+						return SerializationResult::Value;
 					}
 				}
-				return false;
+				return SerializationResult::Absent;
 			}
 
 			/**
@@ -434,6 +451,11 @@ namespace BitSerializer
 						if (std::holds_alternative<TestIoDataObjectPtr<TConfig>>(*ioData)) {
 							return ArchiveStubObjectScope<TConfig, TMode>(ioData, ArchiveScope<TMode>::GetContext(), this);
 						}
+						if (std::holds_alternative<std::nullptr_t>(*ioData)) {
+							return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+						}
+						return ArchiveStubObjectScope<TConfig, TMode>(
+							this->MismatchedTypesScope(this->GetOptions()), ArchiveScope<TMode>::GetContext());
 					}
 					else
 					{
@@ -441,7 +463,7 @@ namespace BitSerializer
 						return ArchiveStubObjectScope<TConfig, TMode>(ioData, ArchiveScope<TMode>::GetContext(), this);
 					}
 				}
-				return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+				return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 			}
 
 			/**
@@ -456,6 +478,11 @@ namespace BitSerializer
 						if (std::holds_alternative<TestIoDataArrayPtr<TConfig>>(*ioData)) {
 							return ArchiveStubArrayScope<TConfig, TMode>(ioData, ArchiveScope<TMode>::GetContext(), this);
 						}
+						if (std::holds_alternative<std::nullptr_t>(*ioData)) {
+							return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+						}
+						return ArchiveStubArrayScope<TConfig, TMode>(
+							this->MismatchedTypesScope(this->GetOptions()), ArchiveScope<TMode>::GetContext());
 					}
 					else
 					{
@@ -463,7 +490,7 @@ namespace BitSerializer
 						return ArchiveStubArrayScope<TConfig, TMode>(ioData, ArchiveScope<TMode>::GetContext(), this);
 					}
 				}
-				return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+				return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 			}
 
 		protected:
@@ -509,8 +536,9 @@ namespace BitSerializer
 				assert(std::holds_alternative<TestIoDataObjectPtr<TConfig>>(*this->mNode));
 			}
 
-			ArchiveStubObjectScope(ScopeUnopened, SerializationContext& context)
-				: ArchiveScope<TMode>(context, ScopeUnopened{})
+			template <SerializationResult TResult>
+			ArchiveStubObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& context)
+				: ArchiveScope<TMode>(context, unopened)
 				, ArchiveStubScopeBase<TConfig>(nullptr)
 			{
 			}
@@ -537,35 +565,35 @@ namespace BitSerializer
 			/**
 			 * @brief Serializes a string value associated with the given key.
 			 */
-			bool SerializeValue(const key_type& key, string_view_type& value)
+			SerializationResult SerializeValue(const key_type& key, string_view_type& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					const auto archiveValue = LoadArchiveValueByKey(key);
-					return archiveValue == nullptr ? false : this->LoadString(*archiveValue, value, this->GetOptions());
+					return archiveValue == nullptr ? SerializationResult::Absent : this->LoadString(*archiveValue, value, this->GetOptions());
 				}
 				else
 				{
 					auto ioData = AddArchiveValue(key);
 					this->SaveString(*ioData, value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
 			/**
 			 * @brief Serializes the stub's native string type associated with the given key.
 			 */
-			bool SerializeValue(const key_type& key, key_type& value)
+			SerializationResult SerializeValue(const key_type& key, key_type& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					const auto archiveValue = LoadArchiveValueByKey(key);
-					return archiveValue == nullptr ? false : this->LoadString(*archiveValue, value, this->GetOptions());
+					return archiveValue == nullptr ? SerializationResult::Absent : this->LoadString(*archiveValue, value, this->GetOptions());
 				}
 				else
 				{
 					this->SaveString(*AddArchiveValue(key), value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
@@ -573,17 +601,17 @@ namespace BitSerializer
 			 * @brief Serializes a fundamental value associated with the given key.
 			 */
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-			bool SerializeValue(const key_type& key, T& value)
+			SerializationResult SerializeValue(const key_type& key, T& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					const auto archiveValue = LoadArchiveValueByKey(key);
-					return archiveValue == nullptr ? false : this->LoadFundamentalValue(*archiveValue, value, this->GetOptions());
+					return archiveValue == nullptr ? SerializationResult::Absent : this->LoadFundamentalValue(*archiveValue, value, this->GetOptions());
 				}
 				else
 				{
 					this->SaveFundamentalValue(*AddArchiveValue(key), value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
@@ -591,21 +619,17 @@ namespace BitSerializer
 			 * @brief Serializes a timestamp value associated with the given key.
 			 */
 			template <typename T, std::enable_if_t<std::is_object_v<T> && TConfig::has_timestamp && std::is_same_v<T, BinTimestamp>, int> = 0>
-			bool SerializeValue(const key_type& key, T& value)
+			SerializationResult SerializeValue(const key_type& key, T& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
-					if (const auto archiveValue = LoadArchiveValueByKey(key))
-					{
-						value = std::get<BinTimestamp>(*archiveValue);
-						return true;
-					}
-					return false;
+					const auto archiveValue = LoadArchiveValueByKey(key);
+					return archiveValue == nullptr ? SerializationResult::Absent : this->LoadTimestamp(*archiveValue, value, this->GetOptions());
 				}
 				else
 				{
 					AddArchiveValue(key)->template emplace<BinTimestamp>(value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
@@ -617,10 +641,17 @@ namespace BitSerializer
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					auto archiveValue = LoadArchiveValueByKey(key);
-					if (archiveValue != nullptr && std::holds_alternative<TestIoDataObjectPtr<TConfig>>(*archiveValue)) {
+					if (archiveValue == nullptr) {
+						return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
+					}
+					if (std::holds_alternative<TestIoDataObjectPtr<TConfig>>(*archiveValue)) {
 						return ArchiveStubObjectScope<TConfig, TMode>(archiveValue, ArchiveScope<TMode>::GetContext(), this, key);
 					}
-					return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					if (std::holds_alternative<std::nullptr_t>(*archiveValue)) {
+						return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
+					return ArchiveStubObjectScope<TConfig, TMode>(
+						this->MismatchedTypesScope(this->GetOptions()), ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -638,10 +669,17 @@ namespace BitSerializer
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					auto archiveValue = LoadArchiveValueByKey(key);
-					if (archiveValue != nullptr && std::holds_alternative<TestIoDataArrayPtr<TConfig>>(*archiveValue)) {
+					if (archiveValue == nullptr) {
+						return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
+					}
+					if (std::holds_alternative<TestIoDataArrayPtr<TConfig>>(*archiveValue)) {
 						return ArchiveStubArrayScope<TConfig, TMode>(archiveValue, ArchiveScope<TMode>::GetContext(), this, key);
 					}
-					return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					if (std::holds_alternative<std::nullptr_t>(*archiveValue)) {
+						return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
+					return ArchiveStubArrayScope<TConfig, TMode>(
+						this->MismatchedTypesScope(this->GetOptions()), ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -712,7 +750,7 @@ namespace BitSerializer
 			 * @brief Serializes a fundamental value at the root level.
 			 */
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-			bool SerializeValue(T& value)
+			SerializationResult SerializeValue(T& value)
 			{
 				if constexpr (TMode == SerializeMode::Load) {
 					return this->LoadFundamentalValue(*mInputData->data, value, this->GetOptions());
@@ -720,14 +758,14 @@ namespace BitSerializer
 				else
 				{
 					this->SaveFundamentalValue(*mOutputData->data, value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
 			/**
 			 * @brief Serializes a string value at the root level.
 			 */
-			bool SerializeValue(string_view_type& value)
+			SerializationResult SerializeValue(string_view_type& value)
 			{
 				if constexpr (TMode == SerializeMode::Load) {
 					return this->LoadString(*mInputData->data, value, this->GetOptions());
@@ -735,14 +773,14 @@ namespace BitSerializer
 				else
 				{
 					this->SaveString(*mOutputData->data, value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
 			/**
 			 * @brief Serializes the stub's native string type at the root level.
 			 */
-			bool SerializeValue(key_type& value)
+			SerializationResult SerializeValue(key_type& value)
 			{
 				if constexpr (TMode == SerializeMode::Load) {
 					return this->LoadString(*mInputData->data, value, this->GetOptions());
@@ -750,7 +788,7 @@ namespace BitSerializer
 				else
 				{
 					this->SaveString(*mOutputData->data, value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
@@ -758,21 +796,16 @@ namespace BitSerializer
 			 * @brief Serializes a timestamp value at the root level.
 			 */
 			template <typename T, std::enable_if_t<std::is_object_v<T> && TConfig::has_timestamp && std::is_same_v<T, BinTimestamp>, int> = 0>
-			bool SerializeValue(T& value)
+			SerializationResult SerializeValue(T& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
-					if (std::holds_alternative<BinTimestamp>(*mInputData->data))
-					{
-						value = std::get<BinTimestamp>(*mInputData->data);
-						return true;
-					}
-					return false;
+					return this->LoadTimestamp(*mInputData->data, value, this->GetOptions());
 				}
 				else
 				{
 					mOutputData->data->template emplace<BinTimestamp>(value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
@@ -786,7 +819,11 @@ namespace BitSerializer
 					if (std::holds_alternative<TestIoDataObjectPtr<TConfig>>(*mInputData->data)) {
 						return ArchiveStubObjectScope<TConfig, TMode>(mInputData->data, ArchiveScope<TMode>::GetContext());
 					}
-					return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					if (std::holds_alternative<std::nullptr_t>(*mInputData->data)) {
+						return ArchiveStubObjectScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
+					return ArchiveStubObjectScope<TConfig, TMode>(
+						this->MismatchedTypesScope(this->GetOptions()), ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -805,7 +842,11 @@ namespace BitSerializer
 					if (std::holds_alternative<TestIoDataArrayPtr<TConfig>>(*mInputData->data)) {
 						return ArchiveStubArrayScope<TConfig, TMode>(mInputData->data, ArchiveScope<TMode>::GetContext());
 					}
-					return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					if (std::holds_alternative<std::nullptr_t>(*mInputData->data)) {
+						return ArchiveStubArrayScope<TConfig, TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
+					return ArchiveStubArrayScope<TConfig, TMode>(
+						this->MismatchedTypesScope(this->GetOptions()), ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{

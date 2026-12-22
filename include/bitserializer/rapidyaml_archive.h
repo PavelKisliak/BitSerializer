@@ -180,34 +180,50 @@ namespace BitSerializer::Yaml::RapidYaml {
 		protected:
 			~RapidYamlScopeBase() = default;
 
+			[[nodiscard]] static bool IsNodeValid(const RapidYamlNode& node) noexcept
+			{
+#if defined RYML_VERSION_MAJOR && RYML_VERSION_MAJOR >= 0 && RYML_VERSION_MINOR >= 7
+				return !node.invalid();
+#else
+				return node.valid();
+#endif
+			}
+
+			[[nodiscard]] static bool IsNullNode(const RapidYamlNode& node) noexcept
+			{
+				return (node.is_val() || node.is_keyval()) && IsNullYamlValue(node.val());
+			}
+
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-			bool LoadValue(const RapidYamlNode& yamlValue, T& value, const SerializationOptions& serializationOptions)
+			SerializationResult LoadValue(const RapidYamlNode& yamlValue, T& value, const SerializationOptions& serializationOptions)
 			{
 				if (!yamlValue.is_val() && !yamlValue.is_keyval()) {
-					return false;
+					HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
+					return SerializationResult::Skipped;
 				}
 
 				if (IsNullYamlValue(yamlValue.val())) {
-					return std::is_null_pointer_v<T>;
+					return std::is_null_pointer_v<T> ? SerializationResult::Value : SerializationResult::Null;
 				}
 
 				const auto str = std::string_view(yamlValue.val().data(), yamlValue.val().size());
 				return BitSerializer::Detail::ConvertByPolicy(str, value, serializationOptions.mismatchedTypesPolicy, serializationOptions.overflowNumberPolicy);
 			}
 
-			static bool LoadValue(const RapidYamlNode& yamlValue, string_view_type& value)
+			static SerializationResult LoadValue(const RapidYamlNode& yamlValue, string_view_type& value, const SerializationOptions& serializationOptions)
 			{
 				if (!yamlValue.is_val() && !yamlValue.is_keyval()) {
-					return false;
+					HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
+					return SerializationResult::Skipped;
 				}
 
 				if (IsNullYamlValue(yamlValue.val())) {
-					return false;
+					return SerializationResult::Null;
 				}
 
 				const auto str = yamlValue.val();
 				value = string_view_type(str.data(), str.size());
-				return true;
+				return SerializationResult::Value;
 			}
 
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
@@ -265,8 +281,9 @@ namespace BitSerializer::Yaml::RapidYaml {
 				assert(mNode.is_seq());
 			}
 
-			RapidYamlArrayScope(ScopeUnopened, SerializationContext& serializationContext)
-				: ArchiveScope<TMode>(serializationContext, ScopeUnopened{})
+			template <SerializationResult TResult>
+			RapidYamlArrayScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext)
+				: ArchiveScope<TMode>(serializationContext, unopened)
 				, RapidYamlScopeBase()
 				, mSize(0)
 			{ }
@@ -299,39 +316,39 @@ namespace BitSerializer::Yaml::RapidYaml {
 			}
 
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-			bool SerializeValue(T& value)
+			SerializationResult SerializeValue(T& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					if (mIndex < GetEstimatedSize()) {
 						return LoadValue(LoadNextItem(), value, this->GetOptions());
 					}
-					return false;
+					return SerializationResult::Absent;
 				}
 				else
 				{
 					auto yamlValue = mNode.append_child();
 					SaveValue(yamlValue, value);
 					mIndex++;
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
-			bool SerializeValue(string_view_type& value)
+			SerializationResult SerializeValue(string_view_type& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					if (mIndex < GetEstimatedSize()) {
-						return LoadValue(LoadNextItem(), value);
+						return LoadValue(LoadNextItem(), value, this->GetOptions());
 					}
-					return false;
+					return SerializationResult::Absent;
 				}
 				else
 				{
 					auto yamlValue = mNode.append_child();
 					SaveNodeValue(yamlValue, c4::csubstr(value.data(), value.size()));
 					mIndex++;
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
@@ -339,7 +356,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 			 * @brief Opens a nested object scope.
 			 */
 			RapidYamlObjectScope<TMode> OpenObjectScope(size_t)
-			{				
+			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					if (mIndex < mSize)
@@ -349,12 +366,13 @@ namespace BitSerializer::Yaml::RapidYaml {
 						{
 							return RapidYamlObjectScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), this);
 						}
-						// NULL value from the source YAML is excluded from MismatchedTypesPolicy processing
-						if (!IsNullYamlValue(yamlValue.val())) {
-							HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+						if (IsNullNode(yamlValue)) {
+							return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 						}
+						HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 					}
-					return RapidYamlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -379,12 +397,13 @@ namespace BitSerializer::Yaml::RapidYaml {
 						{
 							return RapidYamlArrayScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), yamlValue.num_children(), this);
 						}
-						// NULL value from the source YAML is excluded from MismatchedTypesPolicy processing
-						if (!IsNullYamlValue(yamlValue.val())) {
-							HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+						if (IsNullNode(yamlValue)) {
+							return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 						}
+						HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 					}
-					return RapidYamlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -425,8 +444,9 @@ namespace BitSerializer::Yaml::RapidYaml {
 				assert(mNode.is_map());
 			}
 
-			RapidYamlObjectScope(ScopeUnopened, SerializationContext& serializationContext)
-				: ArchiveScope<TMode>(serializationContext, ScopeUnopened{})
+			template <SerializationResult TResult>
+			RapidYamlObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext)
+				: ArchiveScope<TMode>(serializationContext, unopened)
 				, RapidYamlScopeBase()
 			{ }
 
@@ -486,44 +506,42 @@ namespace BitSerializer::Yaml::RapidYaml {
 			}
 
 			template <typename TKey, typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-			bool SerializeValue(const TKey& key, T& value)
+			SerializationResult SerializeValue(const TKey& key, T& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					const auto yamlValue = FindChild(key);
-#if defined RYML_VERSION_MAJOR && RYML_VERSION_MAJOR >= 0 && RYML_VERSION_MINOR >= 7
-					return yamlValue.invalid() ? false : LoadValue(yamlValue, value, this->GetOptions());
-#else
-					return yamlValue.valid() ? LoadValue(yamlValue, value, this->GetOptions()) : false;
-#endif
+					if (!IsNodeValid(yamlValue)) {
+						return SerializationResult::Absent;
+					}
+					return LoadValue(yamlValue, value, this->GetOptions());
 				}
 				else
 				{
 					auto yamlValue = mNode.append_child();
 					SetNodeKey(yamlValue, key);
 					SaveValue(yamlValue, value);
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
 			template <typename TKey>
-			bool SerializeValue(const TKey& key, string_view_type& value)
+			SerializationResult SerializeValue(const TKey& key, string_view_type& value)
 			{
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					const auto yamlValue = FindChild(key);
-#if defined RYML_VERSION_MAJOR && RYML_VERSION_MAJOR >= 0 && RYML_VERSION_MINOR >= 7
-					return yamlValue.invalid() ? false : LoadValue(yamlValue, value);
-#else
-					return yamlValue.valid() ? LoadValue(yamlValue, value) : false;
-#endif
+					if (!IsNodeValid(yamlValue)) {
+						return SerializationResult::Absent;
+					}
+					return LoadValue(yamlValue, value, this->GetOptions());
 				}
 				else
 				{
 					auto yamlValue = mNode.append_child();
 					SetNodeKey(yamlValue, key);
 					SaveNodeValue(yamlValue, c4::csubstr(value.data(), value.size()));
-					return true;
+					return SerializationResult::Value;
 				}
 			}
 
@@ -536,22 +554,18 @@ namespace BitSerializer::Yaml::RapidYaml {
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					const auto yamlValue = FindChild(key);
-#if defined RYML_VERSION_MAJOR && RYML_VERSION_MAJOR >= 0 && RYML_VERSION_MINOR >= 7
-					if (!yamlValue.invalid())
-#else
-					if (yamlValue.valid())
-#endif
-					{
-						if (yamlValue.is_map())
-						{
-							return RapidYamlObjectScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), this, key);
-						}
-						// NULL value from the source YAML is excluded from MismatchedTypesPolicy processing
-						if (!IsNullYamlValue(yamlValue.val())) {
-							HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-						}
+					if (!IsNodeValid(yamlValue)) {
+						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 					}
-					return RapidYamlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					if (yamlValue.is_map())
+					{
+						return RapidYamlObjectScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), this, key);
+					}
+					if (IsNullNode(yamlValue)) {
+						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
+					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -571,22 +585,18 @@ namespace BitSerializer::Yaml::RapidYaml {
 				if constexpr (TMode == SerializeMode::Load)
 				{
 					const auto yamlValue = FindChild(key);
-#if defined RYML_VERSION_MAJOR && RYML_VERSION_MAJOR >= 0 && RYML_VERSION_MINOR >= 7
-					if (!yamlValue.invalid())
-#else
-					if (yamlValue.valid())
-#endif
-					{
-						if (yamlValue.is_seq())
-						{
-							return RapidYamlArrayScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), yamlValue.num_children(), this, key);
-						}
-						// NULL value from the source YAML is excluded from MismatchedTypesPolicy processing
-						if (!IsNullYamlValue(yamlValue.val())) {
-							HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-						}
+					if (!IsNodeValid(yamlValue)) {
+						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 					}
-					return RapidYamlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					if (yamlValue.is_seq())
+					{
+						return RapidYamlArrayScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), yamlValue.num_children(), this, key);
+					}
+					if (IsNullNode(yamlValue)) {
+						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
+					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -638,8 +648,11 @@ namespace BitSerializer::Yaml::RapidYaml {
 					{
 						return RapidYamlObjectScope<TMode>(mNode, ArchiveScope<TMode>::GetContext());
 					}
+					if (IsNullNode(mNode)) {
+						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
 					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-					return RapidYamlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -659,8 +672,11 @@ namespace BitSerializer::Yaml::RapidYaml {
 					{
 						return RapidYamlArrayScope<TMode>(mNode, ArchiveScope<TMode>::GetContext(), mNode.num_children());
 					}
+					if (IsNullNode(mNode)) {
+						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+					}
 					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-					return RapidYamlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{

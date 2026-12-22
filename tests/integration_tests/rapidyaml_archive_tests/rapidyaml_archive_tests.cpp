@@ -646,6 +646,245 @@ TEST(RapidYamlArchive, ShouldNotOmitNullableArrayElements)
 }
 
 //-----------------------------------------------------------------------------
+// Tests of serialization statuses
+//-----------------------------------------------------------------------------
+TEST(RapidYamlArchive, ShouldReturnSerializationStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string yaml =
+		"a: null\n"
+		"b: next\n"
+		"c: 5\n"
+		"nested:\n"
+		"  x: 1\n"
+		"arr:\n"
+		"  - 1\n"
+		"  - 2\n"
+		"emptyObj: {}\n";
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+	YamlArchive::input_archive_type archive(yaml, context);
+	auto rootScope = archive.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, rootScope.GetResult());
+
+	int intValue = 7;
+	EXPECT_EQ(SerializationResult::Absent, rootScope.SerializeValue("missing", intValue));
+	EXPECT_EQ(7, intValue);
+	EXPECT_EQ(SerializationResult::Null, rootScope.SerializeValue("a", intValue));
+	EXPECT_EQ(7, intValue);
+	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("c", intValue));
+	EXPECT_EQ(5, intValue);
+	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("arr", intValue));
+	EXPECT_EQ(5, intValue);
+
+	std::string stringValue = "old";
+	EXPECT_EQ(SerializationResult::Null, Serialize(rootScope, "a", stringValue));
+	EXPECT_EQ("old", stringValue);
+	EXPECT_EQ(SerializationResult::Value, Serialize(rootScope, "b", stringValue));
+	EXPECT_EQ("next", stringValue);
+	EXPECT_EQ(SerializationResult::Skipped, Serialize(rootScope, "arr", stringValue));
+
+	std::nullptr_t nullValue = nullptr;
+	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("a", nullValue));
+	EXPECT_EQ(SerializationResult::Absent, rootScope.SerializeValue("missing", nullValue));
+
+	auto missingScope = rootScope.OpenObjectScope("missing", 0);
+	EXPECT_FALSE(missingScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Absent, missingScope.GetResult());
+
+	auto nullScope = rootScope.OpenObjectScope("a", 0);
+	EXPECT_FALSE(nullScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Null, nullScope.GetResult());
+
+	auto mismatchScope = rootScope.OpenObjectScope("c", 0);
+	EXPECT_FALSE(mismatchScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+
+	auto nestedScope = rootScope.OpenObjectScope("nested", 0);
+	EXPECT_TRUE(nestedScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Value, nestedScope.GetResult());
+
+	auto arrayScope = rootScope.OpenArrayScope("arr", 0);
+	EXPECT_TRUE(arrayScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+
+	auto emptyObjectScope = rootScope.OpenObjectScope("emptyObj", 0);
+	EXPECT_TRUE(emptyObjectScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Value, emptyObjectScope.GetResult());
+}
+
+TEST(RapidYamlArchive, ShouldReturnArrayScopeStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string yaml = "- null\n- 5\n";
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+	YamlArchive::input_archive_type archive(yaml, context);
+	auto arrayScope = archive.OpenArrayScope(0);
+	ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+
+	int first = 7;
+	EXPECT_EQ(SerializationResult::Null, arrayScope.SerializeValue(first));
+	EXPECT_EQ(7, first);
+	int second = 8;
+	EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(second));
+	EXPECT_EQ(5, second);
+
+	// Out-of-range positions are reported as Absent
+	int third = 9;
+	EXPECT_EQ(SerializationResult::Absent, arrayScope.SerializeValue(third));
+	auto objectScope = arrayScope.OpenObjectScope(0);
+	EXPECT_FALSE(objectScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Absent, objectScope.GetResult());
+	auto nestedArrayScope = arrayScope.OpenArrayScope(0);
+	EXPECT_FALSE(nestedArrayScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Absent, nestedArrayScope.GetResult());
+
+	// Null elements for strings and nested container scopes
+	{
+		const std::string nullElementsYaml = "- null\n- \"text\"\n- null\n- null\n";
+		YamlArchive::input_archive_type nullElementsArchive(nullElementsYaml, context);
+		auto arrayStatusScope = nullElementsArchive.OpenArrayScope(0);
+		ASSERT_EQ(SerializationResult::Value, arrayStatusScope.GetResult());
+
+		std::string_view text = "old";
+		EXPECT_EQ(SerializationResult::Null, arrayStatusScope.SerializeValue(text));
+		EXPECT_EQ("old", text);
+		EXPECT_EQ(SerializationResult::Value, arrayStatusScope.SerializeValue(text));
+		EXPECT_EQ("text", text);
+
+		auto nullObjectScope = arrayStatusScope.OpenObjectScope(0);
+		EXPECT_FALSE(nullObjectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, nullObjectScope.GetResult());
+		auto nullArrayScope = arrayStatusScope.OpenArrayScope(0);
+		EXPECT_FALSE(nullArrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, nullArrayScope.GetResult());
+	}
+}
+
+TEST(RapidYamlArchive, ShouldReturnRootStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	{
+		const std::string yaml = "null\n";
+		YamlArchive::input_archive_type archive(yaml, context);
+		auto objectScope = archive.OpenObjectScope(0);
+		EXPECT_FALSE(objectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, objectScope.GetResult());
+	}
+	{
+		const std::string yaml = "~\n";
+		YamlArchive::input_archive_type archive(yaml, context);
+		auto arrayScope = archive.OpenArrayScope(0);
+		EXPECT_FALSE(arrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, arrayScope.GetResult());
+	}
+	{
+		const std::string yaml = "5\n";
+		YamlArchive::input_archive_type archive(yaml, context);
+		auto objectScope = archive.OpenObjectScope(0);
+		EXPECT_FALSE(objectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, objectScope.GetResult());
+	}
+	{
+		const std::string yaml = "5\n";
+		YamlArchive::input_archive_type archive(yaml, context);
+		auto arrayScope = archive.OpenArrayScope(0);
+		EXPECT_FALSE(arrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, arrayScope.GetResult());
+	}
+}
+
+TEST(RapidYamlArchive, ShouldHandleEmptyAndInvalidRoot)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	for (const std::string& yaml : { std::string(), std::string("# comment") })
+	{
+		YamlArchive::input_archive_type objectArchive(yaml, context);
+		auto objectScope = objectArchive.OpenObjectScope(0);
+		EXPECT_FALSE(objectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, objectScope.GetResult());
+
+		YamlArchive::input_archive_type arrayArchive(yaml, context);
+		auto arrayScope = arrayArchive.OpenArrayScope(0);
+		EXPECT_FALSE(arrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, arrayScope.GetResult());
+	}
+	{
+		const std::string yaml = "---";
+		YamlArchive::input_archive_type objectArchive(yaml, context);
+		auto objectScope = objectArchive.OpenObjectScope(0);
+		EXPECT_FALSE(objectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, objectScope.GetResult());
+
+		YamlArchive::input_archive_type arrayArchive(yaml, context);
+		auto arrayScope = arrayArchive.OpenArrayScope(0);
+		EXPECT_TRUE(arrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+	}
+	{
+		const std::string yaml = "[";
+		EXPECT_THROW({
+			YamlArchive::input_archive_type archive(yaml, context);
+			(void)archive.OpenObjectScope(0);
+			}, BitSerializer::ParsingException);
+	}
+
+	// With ThrowError a non-container root is reported as a mismatched type
+	{
+		BitSerializer::SerializationOptions throwOptions;
+		throwOptions.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::ThrowError;
+		BitSerializer::SerializationContext throwContext(throwOptions);
+		for (const std::string& yaml : { std::string(), std::string("# comment") })
+		{
+			EXPECT_THROW({
+				YamlArchive::input_archive_type archive(yaml, throwContext);
+				(void)archive.OpenObjectScope(0);
+				}, BitSerializer::SerializationException);
+			EXPECT_THROW({
+				YamlArchive::input_archive_type archive(yaml, throwContext);
+				(void)archive.OpenArrayScope(0);
+				}, BitSerializer::SerializationException);
+		}
+	}
+}
+
+TEST(RapidYamlArchive, ShouldReturnSaveStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	std::string output;
+	BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	YamlArchive::output_archive_type archive(output, context);
+	{
+		auto objectScope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, objectScope.GetResult());
+		int intValue = 5;
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("i", intValue));
+		std::string_view stringValue = "text";
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("s", stringValue));
+	}
+	archive.Finalize();
+	EXPECT_FALSE(output.empty());
+}
+
+//-----------------------------------------------------------------------------
 // Smoke tests of STD types serialization (more detailed tests in "unit_tests/std_types_tests")
 //-----------------------------------------------------------------------------
 TEST(RapidYamlArchive, SerializeStdTypes)

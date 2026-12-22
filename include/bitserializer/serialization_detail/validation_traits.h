@@ -7,6 +7,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include "bitserializer/serialization_detail/archive_base.h"
 
 namespace BitSerializer::Detail
 {
@@ -19,7 +20,7 @@ namespace BitSerializer::Detail
 	private:
 		template <typename T>
 		static std::enable_if_t<std::is_same_v<std::optional<std::string>,
-			decltype(std::declval<const T>()(std::declval<const TValue&>(), std::declval<bool>()))>, std::true_type> test(int);
+			decltype(std::declval<const T>()(std::declval<const TValue&>(), std::declval<SerializationResult>()))>, std::true_type> test(int);
 
 		template <typename>
 		static std::false_type test(...);
@@ -40,7 +41,7 @@ namespace BitSerializer::Detail
 	{
 	private:
 		template <typename T>
-		static std::enable_if_t<std::is_same_v<void, decltype(std::declval<const T>()(std::declval<TValue&>(), std::declval<bool>()))>, std::true_type> test(int);
+		static std::enable_if_t<std::is_same_v<void, decltype(std::declval<const T>()(std::declval<TValue&>(), std::declval<SerializationResult>()))>, std::true_type> test(int);
 
 		template <typename>
 		static std::false_type test(...);

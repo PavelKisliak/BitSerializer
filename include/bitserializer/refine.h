@@ -9,15 +9,17 @@
 #include <utility>
 #include "bitserializer/common/text.h"
 #include "bitserializer/convert.h"
+#include "bitserializer/serialization_detail/archive_base.h"
 #include "bitserializer/serialization_detail/object_traits.h"
 #include "bitserializer/serialization_detail/nullable_traits.h"
 
 namespace BitSerializer::Refine
 {
 	/**
-	 * @brief Provides a fallback value for missing deserialization data.
+	 * @brief Provides a fallback value for absent deserialization data.
 	 *
-	 * Applies default value ONLY when value was not deserialized.
+	 * Applies the default value when the value is absent or skipped by a policy.
+	 * An explicit `null` is preserved and a loaded value is not changed.
 	 */
 	template <class T>
 	class Fallback
@@ -31,11 +33,11 @@ namespace BitSerializer::Refine
 		{ }
 
 		template <typename TValue>
-		void operator()(TValue& value, bool isLoaded) const
+		void operator()(TValue& value, SerializationResult result) const
 		{
 			static_assert(std::is_assignable_v<TValue&, T>, "BitSerializer. The specified fallback value cannot be assigned to the target value.");
 
-			if (!isLoaded) {
+			if (result == SerializationResult::Absent || result == SerializationResult::Skipped) {
 				value = mDefaultValue;
 			}
 		}
@@ -109,14 +111,14 @@ namespace BitSerializer::Refine
 	{
 	public:
 		template <typename TString>
-		void operator()(TString& str, bool isLoaded) const
+		void operator()(TString& str, SerializationResult result) const
 		{
 			constexpr auto isEnumerable = is_enumerable_v<Detail::UnwrappedType<TString>>;
 			constexpr auto isStringLike = Convert::Detail::is_string_type_v<Detail::UnwrappedType<TString>>;
 			static_assert(isEnumerable || isStringLike,
 				"BitSerializer. Target string must support iterators or be registered as a string-like type.");
 
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return;
 			}
 
@@ -143,10 +145,10 @@ namespace BitSerializer::Refine
 	{
 	public:
 		template <typename TString>
-		void operator()(TString& str, bool isLoaded) const
+		void operator()(TString& str, SerializationResult result) const
 			noexcept(Detail::is_nothrow_transform_v<TString>)
 		{
-			if (isLoaded)
+			if (result == SerializationResult::Value)
 			{
 				auto& actual = BitSerializer::Detail::UnwrapNullable(str);
 				Detail::TransformChars(actual, [](auto& c)
@@ -164,10 +166,10 @@ namespace BitSerializer::Refine
 	{
 	public:
 		template <typename TString>
-		void operator()(TString& str, bool isLoaded) const
+		void operator()(TString& str, SerializationResult result) const
 			noexcept(Detail::is_nothrow_transform_v<TString>)
 		{
-			if (isLoaded)
+			if (result == SerializationResult::Value)
 			{
 				auto& actual = BitSerializer::Detail::UnwrapNullable(str);
 				Detail::TransformChars(actual, [](auto& c)

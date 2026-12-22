@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include "bitserializer/serialization_detail/archive_base.h"
 #include "bitserializer/serialization_detail/object_traits.h"
 #include "bitserializer/serialization_detail/nullable_traits.h"
 #include "bitserializer/convert.h"
@@ -22,6 +23,9 @@ namespace BitSerializer::Validate
 {
 	/**
 	 * @brief Validates that field is deserialized.
+	 *
+	 * An explicit `null` is accepted for nullable-capable targets (`std::optional`,
+	 * smart pointers, custom nullable types); a non-nullable target cannot store it.
 	 */
 	class Required
 	{
@@ -34,13 +38,43 @@ namespace BitSerializer::Validate
 		{ }
 
 		template <class TValue>
-		std::optional<std::string> operator()(const TValue&, bool isLoaded) const
+		std::optional<std::string> operator()(const TValue&, SerializationResult result) const
 		{
-			if (isLoaded) {
+			if (result == SerializationResult::Value) {
+				return std::nullopt;
+			}
+			if (result == SerializationResult::Null && BitSerializer::Detail::is_nullable_v<TValue>) {
 				return std::nullopt;
 			}
 
 			return mErrorMessage;
+		}
+
+	private:
+		const char* mErrorMessage;
+	};
+
+	/**
+	 * @brief Validates that field value is not null.
+	 *
+	 * `Absent`, `Skipped` and `Value` pass; use `Required()` to reject an absent field.
+	 */
+	class NotNull
+	{
+	public:
+		/**
+		 * @param errorMessage Custom message to show if validation fails.
+		 */
+		constexpr explicit NotNull(const char* errorMessage = "Value must not be null") noexcept
+			: mErrorMessage(errorMessage)
+		{ }
+
+		template <class TValue>
+		std::optional<std::string> operator()(const TValue&, SerializationResult result) const
+		{
+			return result == SerializationResult::Null
+				? std::optional<std::string>(mErrorMessage)
+				: std::nullopt;
 		}
 
 	private:
@@ -145,11 +179,11 @@ namespace BitSerializer::Validate
 			{ }
 
 			template <class TValue>
-			[[nodiscard]] std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
+			[[nodiscard]] std::optional<std::string> operator()(const TValue& value, SerializationResult result) const
 			{
 				// Automatically pass if value is not loaded.
 				// "Required" validator should be used to check this case.
-				if (!isLoaded) {
+				if (result != SerializationResult::Value) {
 					return std::nullopt;
 				}
 
@@ -329,10 +363,10 @@ namespace BitSerializer::Validate
 		{ }
 
 		template <class T>
-		std::optional<std::string> operator()(const T& value, bool isLoaded) const
+		std::optional<std::string> operator()(const T& value, SerializationResult result) const
 		{
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return std::nullopt;
 			}
 
@@ -388,9 +422,9 @@ namespace BitSerializer::Validate
 		}
 
 		template <class TValue>
-		[[nodiscard]] std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
+		[[nodiscard]] std::optional<std::string> operator()(const TValue& value, SerializationResult result) const
 		{
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return std::nullopt;
 			}
 
@@ -452,7 +486,7 @@ namespace BitSerializer::Validate
 		{ }
 
 		template <class TValue>
-		std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
+		std::optional<std::string> operator()(const TValue& value, SerializationResult result) const
 		{
 			using TActual = BitSerializer::Detail::nullable_value_t<TValue>;
 			constexpr auto isStringLike = Convert::Detail::is_convertible_to_string_view_v<TActual>;
@@ -461,7 +495,7 @@ namespace BitSerializer::Validate
 				"BitSerializer. 'MinSize' validator can only be used for string-like types or types with a size() method.");
 
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return std::nullopt;
 			}
 
@@ -508,7 +542,7 @@ namespace BitSerializer::Validate
 		{ }
 
 		template <class TValue>
-		std::optional<std::string> operator()(const TValue& value, bool isLoaded) const
+		std::optional<std::string> operator()(const TValue& value, SerializationResult result) const
 		{
 			using TActual = BitSerializer::Detail::nullable_value_t<TValue>;
 			constexpr auto isStringLike = Convert::Detail::is_convertible_to_string_view_v<TActual>;
@@ -517,7 +551,7 @@ namespace BitSerializer::Validate
 				"BitSerializer. 'MaxSize' validator can only be used for string-like types or types with a size() method.");
 
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return std::nullopt;
 			}
 
@@ -562,10 +596,10 @@ namespace BitSerializer::Validate
 		{ }
 
 		template <typename T, std::enable_if_t<Convert::Detail::is_convertible_to_string_view_v<BitSerializer::Detail::nullable_value_t<T>>, int> = 0>
-		std::optional<std::string> operator() (const T& value, bool isLoaded) const
+		std::optional<std::string> operator() (const T& value, SerializationResult result) const
 		{
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return std::nullopt;
 			}
 
@@ -682,10 +716,10 @@ namespace BitSerializer::Validate
 		{ }
 
 		template <typename T, std::enable_if_t<Convert::Detail::is_convertible_to_string_view_v<BitSerializer::Detail::nullable_value_t<T>>, int> = 0>
-		std::optional<std::string> operator()(const T& value, bool isLoaded) const
+		std::optional<std::string> operator()(const T& value, SerializationResult result) const
 		{
 			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return std::nullopt;
 			}
 
@@ -784,9 +818,9 @@ namespace BitSerializer::Validate
 		{ }
 
 		template <typename TContainer>
-		[[nodiscard]] std::optional<std::string> operator()(const TContainer& value, bool isLoaded) const
+		[[nodiscard]] std::optional<std::string> operator()(const TContainer& value, SerializationResult result) const
 		{
-			if (!isLoaded) {
+			if (result != SerializationResult::Value) {
 				return std::nullopt;
 			}
 

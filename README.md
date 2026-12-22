@@ -85,6 +85,7 @@ ___
 - [Advanced loading](#advanced-loading)
   - [Payload passthrough of unprocessed data structures](#payload-passthrough-of-unprocessed-data-structures)
   - [Conditional loading and versioning](#conditional-loading-and-versioning)
+  - [Serialization status](#serialization-status)
 - [Error handling and validation](#error-handling-and-validation)
   - [Error handling](#error-handling)
   - [Validation of deserialized values](#validation-of-deserialized-values)
@@ -649,7 +650,9 @@ With this wrapper an empty value is not written at all (the key is omitted), whi
 
 `OmitIfNull` is declared in `bitserializer/nullable.h` and is included by the core header. It works with any nullable class that has an explicit boolean conversion and `operator*`: `std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>` and custom optional-like types. Raw pointers and `std::weak_ptr` are not supported. Include the serializer header for the wrapped type as usual (`types/std/optional.h`, `types/std/memory.h`). It only applies to named fields (`KeyValue`, `AttributeValue`, `PropertyValue`); array elements are never omitted. `PropertyValue` resolves nullable values to their underlying type, so a nullable string is serialized as an XML attribute.
 
-Custom nullable types can provide a `Serialize()` overload in their namespace or specialize `BitSerializer::Detail::NullableSerializer`. The serializer must return `false` when the value is empty or absent and leave the nullable empty. A successful load must leave a value. The type must provide a const boolean conversion and `operator*` returning a reference; `operator*` must be available for const and non-const values. Exceptions from these operators propagate to the caller.
+Custom nullable types can provide a `Serialize()` overload in their namespace or specialize `BitSerializer::Detail::NullableSerializer`. The serializer returns `SerializationResult`: `Value` when a value was loaded or saved, `Null` for an explicit `null`, `Absent` when the value was omitted and `Skipped` when a policy skipped the value. A non-`Value` load must leave the nullable empty. The type must provide a const boolean conversion and `operator*` returning a reference; `operator*` must be available for const and non-const values. Exceptions from these operators propagate to the caller.
+
+Nullable fields follow the serialization status contract described in [Serialization status](#serialization-status): an explicit `null` loads as `Null` (and resets an existing nullable value), while an absent key loads as `Absent`. CSV is positional and cannot represent a real `null`: an empty cell is `Absent` for non-string fields, `Value("")` for string-like fields, and `Value` for `std::nullptr_t`. Consequently, for CSV an empty cell loads into `std::optional<std::string>` as an engaged empty string, while enum/chrono/ctime cells fail conversion (`Skipped` or an exception according to policy) and `std::filesystem::path` becomes an empty path (`Value`). XML attributes are also special: a present empty attribute loads as an empty string/`0` (`Value`), and an absent attribute is `Absent` (including for `std::nullptr_t`).
 
 > [!NOTE]
 > `Required()` checks whether a value was loaded, so it cannot distinguish an absent key from an explicit `null` for nullable values. If that distinction matters, use a separate flag or handle the field manually.
@@ -1565,6 +1568,40 @@ int main()
 }
 ```
 [See full sample](samples/versioning/versioning.cpp)
+
+### Serialization status
+
+Low-level `Serialize()` overloads return `BitSerializer::SerializationResult`, which describes the outcome of loading or saving a value. The type is available with the core header:
+
+| Status | Loading | Saving |
+| --- | --- | --- |
+| `Absent` | the key/element/column/attribute doesn't exist | the value was intentionally omitted (e.g. an empty `OmitIfNull` field in a non-CSV archive) |
+| `Null` | the key/element exists with an explicit `null` value | not returned: writing `null` succeeds as `Value` |
+| `Value` | a value was loaded | a value (including `null` or an empty CSV cell) was written |
+| `Skipped` | a present value was skipped by `MismatchedTypesPolicy::Skip` or `OverflowNumberPolicy::Skip` | the value was not written |
+
+`SerializationResult::Value` is the only successful state; use `if (result == SerializationResult::Value)` or `BitSerializer::IsLoaded(result)`.
+
+- `std::nullptr_t` is special: loading a present `null` into `std::nullptr_t` is `Value`; a missing key is still `Absent`. `std::monostate` delegates to `std::nullptr_t`.
+- Raw payloads (`RawPayload`) return `Value` for any present token, including `null`; missing keys return `Absent`.
+- Some formats cannot distinguish all states: CSV is positional and cannot represent a real `null`, while XML represents an empty element as `null`. See [Serialization result](docs/development/architecture.md#serialization-result) for format-specific details and the archive implementation contract.
+
+> [!IMPORTANT]
+> In version 0.91 and earlier, the low-level `Serialize()` functions returned `bool`. Custom free `Serialize()` overloads (including custom nullable types) must return `BitSerializer::SerializationResult` now, and callers should check for `SerializationResult::Value` or use `IsLoaded()`:
+> ```cpp
+> // before
+> template <class TArchive, typename TKey>
+> bool Serialize(TArchive& archive, TKey&& key, MyType& value) { ... }
+>
+> // after
+> template <class TArchive, typename TKey>
+> BitSerializer::SerializationResult Serialize(TArchive& archive, TKey&& key, MyType& value) { ... }
+>
+> if (Serialize(...))    // -> if (result == BitSerializer::SerializationResult::Value)
+> if (!Serialize(...))   // -> if (!BitSerializer::IsLoaded(result))
+> ```
+
+The `void Serialize(TArchive& archive)` method, `SerializeObject()`, `SerializeArray()`, `LoadObject()`/`SaveObject()` and the validator/refiner interfaces are unchanged.
 
 ## Error handling and validation
 Keeping loaded data correct: exception handling, field validation, and post-load refinement.

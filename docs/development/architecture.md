@@ -84,16 +84,17 @@ Stream support is determined at compile-time via `is_archive_support_{input,outp
 
 ### Archive scope contract
 
-A **scope** is a short-lived RAII object responsible for serializing the current node (object, array, or binary blob) in the archive. It does not own child scopes — each nested node creates its own scope, and when all nested elements are serialized, the parent scope's destructor finalizes the node. Root, object, and array scopes each implement the same core interface. Scopes inherit from both the archive traits and `ArchiveScope<SerializeMode>`, which provides `GetMode()`, `IsSaving()`, `IsLoading()`, `GetContext()`, `GetOptions()`, and the opened/not-opened state (`IsOpened()`, `operator bool`).
+A **scope** is a short-lived RAII object responsible for serializing the current node (object, array, or binary blob) in the archive. It does not own child scopes — each nested node creates its own scope, and when all nested elements are serialized, the parent scope's destructor finalizes the node. Root, object, and array scopes each implement the same core interface. Scopes inherit from both the archive traits and `ArchiveScope<SerializeMode>`, which provides `GetMode()`, `IsSaving()`, `IsLoading()`, `GetContext()`, `GetOptions()`, the serialization status (`GetResult()`) and the opened/not-opened state (`IsOpened()`, `operator bool`).
 
-`Open*Scope()` returns the concrete scope **by value**. A scope is either *opened* or *not opened*: when the node cannot be opened (for example a type mismatch while loading), the returned scope is in the not-opened state, so `IsOpened()`/`operator bool` yield `false` and the scope performs no operation on destruction.
+`Open*Scope()` returns the concrete scope **by value**. A scope is either *opened* (status `SerializationResult::Value`) or *not opened*: when the node cannot be opened (on load or save), the returned scope carries the reason (`Absent`, `Null` or `Skipped`), so `IsOpened()`/`operator bool` yield `false`, `GetResult()` returns the status, and the scope performs no operation on destruction. The `ScopeUnopened<Status>` tag carries that status into the scope constructor at compile time.
 
 | Method | Scope types | Mode | Description |
 |--------|------------|------|-------------|
-| `IsOpened()` / `operator bool` | All | Both | Whether the scope was successfully opened |
+| `IsOpened()` / `operator bool` | All | Both | Whether the scope was successfully opened (`GetResult() == SerializationResult::Value`) |
+| `GetResult()` | All | Both | Serialization status: `Value` when opened; `Absent`, `Null` or `Skipped` otherwise |
 | `GetPath()` | All | Both | Current path in archive (for error messages) |
-| `SerializeValue(T& value)` | Root, Array, Binary | Both | Serialize next value |
-| `SerializeValue(TKey&& key, T& value)` | Object | Both | Serialize value by key |
+| `SerializeValue(T& value)` | Root, Array, Binary | Both | Serialize next value; returns `SerializationResult` |
+| `SerializeValue(TKey&& key, T& value)` | Object | Both | Serialize value by key; returns `SerializationResult` |
 | `OpenArrayScope(...)` | Root, Array, Object | Both | Open nested array |
 | `OpenObjectScope(...)` | Root, Array, Object | Both | Open nested object |
 | `OpenBinaryScope(...)` | Root, Array, Object | Both | Open nested binary (if supported) |
@@ -102,7 +103,27 @@ A **scope** is a short-lived RAII object responsible for serializing the current
 | `IsEnd()` | Array, Binary | Load | `true` when all elements read |
 | `VisitKeys(TCallback&&)` | Object | Load | Enumerates all keys (re-seeks to start) |
 
+`SerializeValue()`/`Serialize()` return `SerializationResult`: `Value` when the value was loaded or saved, `Null` when a present value is `null`, `Absent` when the key/element/column/attribute is missing (or an `OmitIfNull` value was omitted on save), and `Skipped` when a present value was skipped by a policy (or wasn't written on save).
+
 All scopes, including root, implement the same contract — the combination of methods (`SerializeValue`, `OpenArrayScope`, `OpenObjectScope`) which enables **compile-time format validation**. For example, CSV root only has `OpenArrayScope()` (no `SerializeValue()`), so serializing a primitive at root level is a compile error. See `serialization_detail/serialization_dispatch.h` and the respective archive headers for details.
+
+### Serialization result
+
+The low-level `Serialize()`/`SerializeValue()` overloads and archive scopes return `BitSerializer::SerializationResult` (defined in `serialization_detail/archive_base.h`): `Value` when the value was loaded or saved, `Null` when a present value is `null`, `Absent` when the key/element/column/attribute is missing (or an `OmitIfNull` value was omitted on save), and `Skipped` when a present value was skipped by a policy (or was not written on save). `IsLoaded(result)` is equivalent to `result == SerializationResult::Value`.
+
+`std::nullptr_t` loads a present `null` as `Value` (a missing key is still `Absent`); `std::monostate` delegates to `std::nullptr_t`. Raw payloads (`RawPayload`) return `Value` for any present token, including `null`; missing keys return `Absent`.
+
+Archive scopes store their status and expose it via `GetResult()`; `IsOpened()` and `operator bool` are true only for `Value`. `Open*Scope()` methods return `ScopeUnopened<TResult>` (for example `ScopeUnopened<SerializationResult::Absent>{}`) when they cannot open a node; `ScopeUnopened` has no runtime payload and rejects `SerializationResult::Value` at compile time. Every scope constructor must propagate the `ScopeUnopened<TResult>` status it receives. `Detail::Dispatch()` converts the status to `bool isLoaded = (result == SerializationResult::Value)` for validators and refiners.
+
+Format-specific behavior:
+
+- **XML**: an empty element (`<x/>`, `<x></x>`) loads as `Null` for scalars/strings and opens nested object/array scopes with `ScopeUnopened<Null>`; for `std::nullptr_t` it is `Value`. A no-key root container (`<root/>`) or a present keyed root element is an opened empty container (`Value`); because an empty element cannot represent both `null` and an empty nested container, an empty nested container is not preserved on a round-trip. An absent attribute is `Absent` (including for `std::nullptr_t`); a present attribute, even empty, is `Value`, and type policies are not applied to attribute text.
+- **YAML**: scalar `null`/`~` loads as `Null`; mapping elements (`key: value`) are key-value nodes and are not confused with `null`. Value positions beyond the end of an array are `Absent`; structural parse errors throw `ParsingException`, not `Skipped`.
+- **CSV**: empty cells cannot represent `Null`: a non-string empty cell is `Absent`, a string-like cell is `Value("")`, and `std::nullptr_t` is `Value`. Through string conversion, enums/chrono/ctime fail with `Skipped` or an exception according to policy, `std::filesystem::path` becomes an empty path (`Value`), and `std::optional<std::string>` becomes an engaged empty string. `OpenObjectScope` returns `Absent` when there is no next row; malformed CSV throws `ParsingException`.
+- **MsgPack**: `OpenBinaryScope` is a probe. A binary array opens (`Value`), `nil` is consumed and reported as `Null`, and a non-binary value is not consumed and reported as `Skipped` without applying the policy, so the generic binary fallback can try the regular array scope. The fallback is used only for `Skipped`; `Absent` and `Null` are returned as is.
+- **RapidJSON** (deprecated) follows the JSON status behavior.
+
+Custom archives implement `SerializeValue()` methods returning `SerializationResult` and `Open*Scope()` methods returning scopes that carry the status and propagate `ScopeUnopened<TResult>`.
 
 ### Loading semantics: arrays and objects
 
@@ -121,9 +142,9 @@ Example: loading `[null, 5]` into `int[2]` (or `std::vector<int>`) leaves the fi
 **Object scopes** (key-value maps) are key-driven:
 
 - `SerializeValue(key, value)` / `Open*Scope(key, ...)` look up the key by name; the order of keys in the archive is irrelevant. Unknown keys are skipped.
-- If the key is missing, the target is left unchanged and the call returns `false`; use `KeyValue(..., Required())` to report a validation error instead.
-- A value with a mismatched type follows `MismatchedTypesPolicy`: `ThrowError` (the default) throws, `Skip` leaves the target unchanged and consumes the key-value pair.
-- Null values are excluded from `MismatchedTypesPolicy` and are simply skipped (same as in arrays).
+- If the key is missing, the target is left unchanged and the call returns `SerializationResult::Absent`; use `KeyValue(..., Required())` to report a validation error instead.
+- A value with a mismatched type follows `MismatchedTypesPolicy`: `ThrowError` (the default) throws, `Skip` leaves the target unchanged, consumes the key-value pair and returns `SerializationResult::Skipped`.
+- Null values are excluded from `MismatchedTypesPolicy` and are simply skipped (same as in arrays); the call returns `SerializationResult::Null`.
 - Remaining key-value pairs are skipped when the object scope is destroyed, so a partially loaded object does not desynchronize the archive.
 
 ### Archive type alias

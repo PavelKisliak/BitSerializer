@@ -39,7 +39,7 @@ Detailed development documentation lives in [`docs/development/`](docs/developme
 - [Testing](docs/development/testing.md) — test targets, helpers, unit vs integration tests.
 - [Code style](docs/development/code-style.md) — naming, formatting, documentation and license headers.
 - [Benchmarks](docs/development/benchmarks.md) — round-trip and microbenchmark workflow.
-- [Workflow](docs/development/workflow.md) — commit convention, PR workflow, CI matrix.
+- [Workflow](docs/development/workflow.md) — commit convention, PR workflow, release notes (`History.md`) format rules, CI matrix.
 
 Build instructions are split by audience: this file covers the human setup (Visual Studio, Developer Command Prompt, VCPKG), while [`AGENTS.md`](AGENTS.md) covers non-interactive/agent builds (`vcvarsall` capture and exact commands). Keep both in sync where they describe the same option.
 

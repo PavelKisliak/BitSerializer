@@ -10,6 +10,7 @@
     - A nullable value is unwrapped when loaded; an empty value is skipped.
 
 ### Breaking changes
+- `Serialize()`/`SerializeValue()` and archive scopes return `SerializationResult`; custom serializers and archives need updating.
 - `PropertyValue` now resolves nullable values; a string-convertible nullable becomes an XML attribute instead of an element.
 - Comparison validators no longer convert the value to the threshold type; mixed-type operands are compared without truncation or wraparound:
     - `GreaterThan(10)` now accepts `10.5` (in 0.91 it was truncated to `10` and rejected).
@@ -21,6 +22,8 @@
     - `MultipleOf(3u)` now accepts `-3` and `MultipleOf(3)` accepts `UINT_MAX` (in 0.91 both failed).
 
 ### Bug fixes
+- Fixed `std::atomic` loading: a missing, null or skipped value no longer overwrites the stored value.
+- Fixed loading an empty XML element into `std::nullptr_t`.
 - Fixed an empty JSON object key triggering an assertion in Debug and desynchronizing `VisitKeys`/map loading in Release.
 
 ## 0.91 (20 Nov 2026)

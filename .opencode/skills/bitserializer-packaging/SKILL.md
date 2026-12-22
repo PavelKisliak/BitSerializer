@@ -9,7 +9,7 @@ Prepare package-manager releases for BitSerializer. The authoritative human-read
 
 ## Read first
 
-1. Read [`references/common.md`](references/common.md) for version alignment, hashes, branch rules, the `History.md` release-note rules and shared guardrails.
+1. Read [`references/common.md`](references/common.md) for version alignment, hashes, branch rules and shared guardrails; release-note rules live in [`docs/development/workflow.md`](../../../docs/development/workflow.md#release-notes-and-historymd).
 2. Read exactly one manager reference unless the task spans several:
    - vcpkg: [`references/vcpkg.md`](references/vcpkg.md)
    - Conan Center: [`references/conan.md`](references/conan.md)

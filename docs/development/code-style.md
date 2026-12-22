@@ -30,7 +30,7 @@ When in doubt, follow the patterns you see in the surrounding code.
 > [!NOTE]
 > Legacy `C`-prefixed aliases (`CRawTime`, `CTimeRef`) are deprecated in favor of `UnixTime` and `TimeRef`; new code must use the non-prefixed names.
 >
-> The `T` prefix marks a template **parameter** (a placeholder), not a template **class**. Concrete types keep plain CamelCase even when they are class templates (e.g. `ArchiveScope<TMode>`); non-template types never take the `T` prefix either (e.g. `ScopeUnopened`).
+> The `T` prefix marks a template **parameter** (a placeholder), not a template **class**. Concrete types keep plain CamelCase even when they are class templates (e.g. `ArchiveScope<TMode>`); non-template types never take the `T` prefix either (e.g. `SerializationResult`).
 
 ### Braces and formatting
 
@@ -73,6 +73,8 @@ When in doubt, follow the patterns you see in the surrounding code.
   ```
 - Include order: license header, `#pragma once`, standard library, third-party, project headers
 - Use `[[nodiscard]]` on const getters, `noexcept` where appropriate
+- Keep the README focused on public usage: archive internals, scope/reader/writer contracts and other implementation details belong in `docs/development/architecture.md`.
+- Describe current behavior in normal text; mention behavior of previous versions or migration steps only in a `> [!NOTE]` or `> [!IMPORTANT]` block (for example, "In version 0.91 and earlier, ...").
 
 Comments follow the same rules as commit messages and review replies:
 

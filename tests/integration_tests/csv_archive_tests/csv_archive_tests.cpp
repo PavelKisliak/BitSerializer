@@ -123,6 +123,7 @@ TEST_F(CsvArchiveTests, ShouldReturnUnopenedObjectScopeWhenNoMoreRows) {
 	ASSERT_TRUE(arrayScope.IsOpened());
 	auto objectScope = arrayScope.OpenObjectScope(0);
 	EXPECT_FALSE(objectScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Absent, objectScope.GetResult());
 }
 
 TEST_F(CsvArchiveTests, ShouldVisitKeysInObjectScopeWhenReadValues)
@@ -521,6 +522,92 @@ TEST_F(CsvArchiveTests, OmitIfNullStringCellIsLoadedAsEmptyString)
 	// Assert: CSV cannot distinguish an empty cell from an empty string
 	ASSERT_TRUE(target[0].text.has_value());
 	EXPECT_EQ("", target[0].text.value()); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
+}
+
+//-----------------------------------------------------------------------------
+// Tests of serialization statuses
+//-----------------------------------------------------------------------------
+TEST_F(CsvArchiveTests, ShouldReturnSerializationStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string csv =
+		"num,str,emptyNum,emptyStr,emptyEnum,emptyChrono,emptyTime,emptyPath,optStr,emptyNull,tail\n"
+		"5,hello,,,,,,,,,end";
+
+	SerializationOptions options;
+	options.mismatchedTypesPolicy = MismatchedTypesPolicy::Skip;
+	SerializationContext context(options);
+	CsvArchive::input_archive_type inputArchive(csv, context);
+	auto arrayScope = inputArchive.OpenArrayScope(1);
+	ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+	auto rowScope = arrayScope.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, rowScope.GetResult());
+
+	int intValue = 7;
+	EXPECT_EQ(SerializationResult::Absent, rowScope.SerializeValue("missing", intValue));
+	EXPECT_EQ(7, intValue);
+	EXPECT_EQ(SerializationResult::Absent, rowScope.SerializeValue("emptyNum", intValue));
+	EXPECT_EQ(7, intValue);
+	EXPECT_EQ(SerializationResult::Value, rowScope.SerializeValue("num", intValue));
+	EXPECT_EQ(5, intValue);
+
+	std::string_view emptyStringView = "old";
+	EXPECT_EQ(SerializationResult::Value, rowScope.SerializeValue("emptyStr", emptyStringView));
+	EXPECT_EQ("", emptyStringView);
+
+	std::string stringValue = "old";
+	EXPECT_EQ(SerializationResult::Value, Serialize(rowScope, "str", stringValue));
+	EXPECT_EQ("hello", stringValue);
+
+	std::nullptr_t nullValue = nullptr;
+	EXPECT_EQ(SerializationResult::Value, rowScope.SerializeValue("emptyNull", nullValue));
+	EXPECT_EQ(SerializationResult::Skipped, rowScope.SerializeValue("str", nullValue));
+	EXPECT_EQ(SerializationResult::Absent, rowScope.SerializeValue("missing", nullValue));
+
+	TestEnum enumValue = TestEnum::Five;
+	EXPECT_EQ(SerializationResult::Skipped, Serialize(rowScope, "emptyEnum", enumValue));
+	EXPECT_EQ(TestEnum::Five, enumValue);
+
+	std::chrono::seconds duration(7);
+	EXPECT_EQ(SerializationResult::Skipped, Serialize(rowScope, "emptyChrono", duration));
+	EXPECT_EQ(7, duration.count());
+
+	time_t timeValue = 123;
+	EXPECT_EQ(SerializationResult::Skipped, Serialize(rowScope, "emptyTime", TimeRef(timeValue)));
+	EXPECT_EQ(123, timeValue);
+
+	std::filesystem::path pathValue = "old";
+	EXPECT_EQ(SerializationResult::Value, Serialize(rowScope, "emptyPath", pathValue));
+	EXPECT_TRUE(pathValue.empty());
+
+	std::optional<std::string> optionalValue;
+	EXPECT_EQ(SerializationResult::Value, Serialize(rowScope, "optStr", optionalValue));
+	ASSERT_TRUE(optionalValue.has_value());
+	EXPECT_EQ("", optionalValue.value_or("not empty"));
+}
+
+TEST_F(CsvArchiveTests, ShouldReturnSaveStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	std::string outputData;
+	SerializationContext context(DefaultOptions);
+	CsvArchive::output_archive_type outputArchive(outputData, context);
+	auto arrayScope = outputArchive.OpenArrayScope(1);
+	ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+	auto rowScope = arrayScope.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, rowScope.GetResult());
+
+	int intValue = 5;
+	EXPECT_EQ(SerializationResult::Value, rowScope.SerializeValue("num", intValue));
+	std::string_view stringValue = "test";
+	EXPECT_EQ(SerializationResult::Value, rowScope.SerializeValue("str", stringValue));
+	std::nullptr_t nullValue = nullptr;
+	EXPECT_EQ(SerializationResult::Value, rowScope.SerializeValue("nullValue", nullValue));
+	// CSV is positional: an empty nullable wrapped with OmitIfNull still writes an empty cell
+	std::optional<int> emptyOptional;
+	EXPECT_EQ(SerializationResult::Value, Serialize(rowScope, "omitNum", OmitIfNull(emptyOptional)));
 }
 
 //-----------------------------------------------------------------------------

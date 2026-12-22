@@ -113,8 +113,9 @@ public:
 		, mCsvWriter(csvWriter)
 	{ }
 
-	CsvWriteObjectScope(ScopeUnopened, SerializationContext& serializationContext) noexcept
-		: ArchiveScope<SerializeMode::Save>(serializationContext, ScopeUnopened{})
+	template <SerializationResult TResult>
+	CsvWriteObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
+		: ArchiveScope<SerializeMode::Save>(serializationContext, unopened)
 		, mCsvWriter(nullptr)
 	{ }
 
@@ -145,24 +146,24 @@ public:
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		mCsvWriter->WriteValue(Convert::ToStringView(key), value);
-		return true;
+		return SerializationResult::Value;
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, string_view_type& value)
+	SerializationResult SerializeValue(TKey&& key, string_view_type& value)
 	{
 		mCsvWriter->WriteValue(Convert::ToStringView(key), value);
-		return true;
+		return SerializationResult::Value;
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, std::nullptr_t&)
+	SerializationResult SerializeValue(TKey&& key, std::nullptr_t&)
 	{
 		mCsvWriter->WriteValue(Convert::ToStringView(key), nullptr);
-		return true;
+		return SerializationResult::Value;
 	}
 
 private:
@@ -246,8 +247,9 @@ public:
 		, mCsvReader(csvReader)
 	{ }
 
-	CsvReadObjectScope(ScopeUnopened, SerializationContext& serializationContext) noexcept
-		: ArchiveScope<SerializeMode::Load>(serializationContext, ScopeUnopened{})
+	template <SerializationResult TResult>
+	CsvReadObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
+		: ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mCsvReader(nullptr)
 	{ }
 
@@ -286,20 +288,25 @@ public:
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if (std::string_view strValue; mCsvReader->ReadValue(key, strValue))
 		{
 			if (strValue.empty())
 			{
 				// Empty string is treated as Null
-				return std::is_null_pointer_v<T>;
+				if constexpr (std::is_null_pointer_v<T>) {
+					return SerializationResult::Value;
+				}
+				else {
+					return SerializationResult::Absent;
+				}
 			}
 
 			try
 			{
 				value = Convert::To<T>(strValue);
-				return true;
+				return SerializationResult::Value;
 			}
 			catch (const std::out_of_range&)
 			{
@@ -313,6 +320,7 @@ public:
 					errMsg.append(Convert::ToString(mCsvReader->GetCurrentLine()));
 					throw SerializationException(SerializationErrorCode::Overflow, errMsg);
 				}
+				return SerializationResult::Skipped;
 			}
 			catch (...)
 			{
@@ -326,25 +334,28 @@ public:
 					errMsg.append(Convert::ToString(mCsvReader->GetCurrentLine()));
 					throw SerializationException(SerializationErrorCode::MismatchedTypes, errMsg);
 				}
+				return SerializationResult::Skipped;
 			}
 		}
-		return false;
+		return SerializationResult::Absent;
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, string_view_type& value)
+	SerializationResult SerializeValue(TKey&& key, string_view_type& value)
 	{
-		return mCsvReader->ReadValue(key, value);
+		return mCsvReader->ReadValue(key, value)
+			? SerializationResult::Value
+			: SerializationResult::Absent;
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, std::nullptr_t&)
+	SerializationResult SerializeValue(TKey&& key, std::nullptr_t&)
 	{
 		if (std::string_view strValue; mCsvReader->ReadValue(key, strValue))
 		{
 			if (strValue.empty())
 			{
-				return true;
+				return SerializationResult::Value;
 			}
 			if (GetOptions().mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
 			{
@@ -356,9 +367,9 @@ public:
 				errMsg.append(Convert::ToString(mCsvReader->GetCurrentLine()));
 				throw SerializationException(SerializationErrorCode::MismatchedTypes, errMsg);
 			}
-			return false;
+			return SerializationResult::Skipped;
 		}
-		return false;
+		return SerializationResult::Absent;
 	}
 
 private:
@@ -407,7 +418,7 @@ public:
 		{
 			return {mCsvReader, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
 
 private:

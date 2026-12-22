@@ -134,51 +134,68 @@ namespace PugiXmlExtensions
 		return result;
 	}
 
+	inline void HandleMismatchedTypesPolicy(MismatchedTypesPolicy mismatchedTypesPolicy);
+
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T>, int> = 0>
-	bool LoadValue(const pugi::xml_node& node, T& value, const SerializationOptions& serializationOptions)
+	SerializationResult LoadValue(const pugi::xml_node& node, T& value, const SerializationOptions& serializationOptions)
 	{
-		try
+		if (const pugi::char_t* strValue = node.text().as_string(nullptr))
 		{
-			// Empty node is treated as Null
-			if (const pugi::char_t* strValue = node.text().as_string(nullptr))
+			try
 			{
 				value = Convert::To<T>(strValue);
-				return true;
+				return SerializationResult::Value;
 			}
-			return false;
-		}
-		catch (const std::out_of_range&)
-		{
-			if (serializationOptions.overflowNumberPolicy == OverflowNumberPolicy::ThrowError)
+			catch (const std::out_of_range&)
 			{
-				throw SerializationException(SerializationErrorCode::Overflow,
-					std::string("The size of target field is not sufficient to deserialize number: ") + PugiXmlExtensions::ToNarrowString(node.text().as_string()));
+				if (serializationOptions.overflowNumberPolicy == OverflowNumberPolicy::ThrowError)
+				{
+					throw SerializationException(SerializationErrorCode::Overflow,
+						std::string("The size of target field is not sufficient to deserialize number: ") + PugiXmlExtensions::ToNarrowString(strValue));
+				}
 			}
-		}
-		catch (...)
-		{
-			if (serializationOptions.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
+			catch (...)
 			{
-				throw SerializationException(SerializationErrorCode::MismatchedTypes,
-					std::string("The type of target field does not match the value being loaded: ") + PugiXmlExtensions::ToNarrowString(node.text().as_string()));
+				if (serializationOptions.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
+				{
+					throw SerializationException(SerializationErrorCode::MismatchedTypes,
+						std::string("The type of target field does not match the value being loaded: ") + PugiXmlExtensions::ToNarrowString(strValue));
+				}
 			}
+			return SerializationResult::Skipped;
 		}
-		return false;
+
+		if (node.first_child().type() == pugi::node_element)
+		{
+			HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
+			return SerializationResult::Skipped;
+		}
+		return SerializationResult::Null;
 	}
 
-	inline bool LoadValue(const pugi::xml_node& node, std::nullptr_t&, const SerializationOptions&) {
-		return node.empty();
-	}
-
-	inline bool LoadValue(const pugi::xml_node& node, PugiXmlArchiveTraits::string_view_type& value, const SerializationOptions&)
+	inline SerializationResult LoadValue(const pugi::xml_node& node, std::nullptr_t&, const SerializationOptions& serializationOptions)
 	{
-		// Empty node is treated as Null
+		const auto firstChildType = node.first_child().type();
+		if (firstChildType == pugi::node_null) {
+			return SerializationResult::Value;
+		}
+		HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
+		return SerializationResult::Skipped;
+	}
+
+	inline SerializationResult LoadValue(const pugi::xml_node& node, PugiXmlArchiveTraits::string_view_type& value, const SerializationOptions& serializationOptions)
+	{
 		if (const pugi::char_t* strValue = node.text().as_string(nullptr))
 		{
 			value = strValue;
-			return true;
+			return SerializationResult::Value;
 		}
-		return false;
+		if (node.first_child().type() == pugi::node_element)
+		{
+			HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
+			return SerializationResult::Skipped;
+		}
+		return SerializationResult::Null;
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T>, int> = 0>
@@ -234,8 +251,9 @@ public:
 		, mValueIt(mNode.begin())
 	{ }
 
-	PugiXmlArrayScope(ScopeUnopened, SerializationContext& serializationContext)
-		: ArchiveScope<TMode>(serializationContext, ScopeUnopened{})
+	template <SerializationResult TResult>
+	PugiXmlArrayScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext)
+		: ArchiveScope<TMode>(serializationContext, unopened)
 		, mValueIt(mNode.begin())
 	{ }
 
@@ -265,7 +283,7 @@ public:
 
 	template<typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, string_view_type>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
@@ -277,9 +295,9 @@ public:
 			if (!child.empty())
 			{
 				PugiXmlExtensions::SaveValue(child, value);
-				return true;
+				return SerializationResult::Value;
 			}
-			return false;
+			return SerializationResult::Skipped;
 		}
 	}
 
@@ -289,23 +307,23 @@ public:
 		{
 			if (auto xmlNode = LoadNextItem())
 			{
-				if (xmlNode.first_child().type() == pugi::node_element)
-				{
+				const auto firstChildType = xmlNode.first_child().type();
+				if (firstChildType == pugi::node_element) {
 					return PugiXmlArrayScope<TMode>(xmlNode, ArchiveScope<TMode>::GetContext());
 				}
-				// NULL value from the source XML is excluded from MismatchedTypesPolicy processing
-				if (xmlNode.first_child().type() != pugi::node_null)
-				{
-					PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				if (firstChildType == pugi::node_null) {
+					return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
+				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = mNode.append_child(PUGIXML_TEXT("array"));
 			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
@@ -316,23 +334,23 @@ public:
 		{
 			if (auto xmlNode = LoadNextItem())
 			{
-				if (xmlNode.first_child().type() == pugi::node_element)
-				{
+				const auto firstChildType = xmlNode.first_child().type();
+				if (firstChildType == pugi::node_element) {
 					return PugiXmlObjectScope<TMode>(xmlNode, ArchiveScope<TMode>::GetContext());
 				}
-				// NULL value from the source XML is excluded from MismatchedTypesPolicy processing
-				if (xmlNode.first_child().type() != pugi::node_null)
-				{
-					PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				if (firstChildType == pugi::node_null) {
+					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
+				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = mNode.append_child(PUGIXML_TEXT("object"));
 			return node.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlObjectScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
@@ -377,13 +395,13 @@ public:
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
 			auto attr = PugiXmlExtensions::GetAttribute(mNode, PugiXmlExtensions::ToKeyView(key));
 			if (attr.empty()) {
-				return std::is_null_pointer_v<T>;
+				return SerializationResult::Absent;
 			}
 
 			if constexpr (std::is_same_v<T, bool>) {
@@ -413,43 +431,43 @@ public:
 					value = attr.as_double();
 				}
 			}
-			return true;
+			return SerializationResult::Value;
 		}
 		else
 		{
 			auto attr = PugiXmlExtensions::AppendAttribute(mNode, PugiXmlExtensions::ToKeyView(key));
 			if (attr.empty()) {
-				return false;
+				return SerializationResult::Skipped;
 			}
 			if constexpr (!std::is_null_pointer_v<T>) {
 				attr.set_value(value);
 			}
-			return true;
+			return SerializationResult::Value;
 		}
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, string_view_type& value)
+	SerializationResult SerializeValue(TKey&& key, string_view_type& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
 			auto attr = PugiXmlExtensions::GetAttribute(mNode, PugiXmlExtensions::ToKeyView(key));
 			if (attr.empty()) {
-				return false;
+				return SerializationResult::Absent;
 			}
 
 			value = attr.as_string();
-			return true;
+			return SerializationResult::Value;
 		}
 		else
 		{
 			auto attr = PugiXmlExtensions::AppendAttribute(mNode, PugiXmlExtensions::ToKeyView(key));
 			if (attr.empty()) {
-				return false;
+				return SerializationResult::Skipped;
 			}
 
 			attr.set_value(value.data(), value.size());
-			return true;
+			return SerializationResult::Value;
 		}
 	}
 
@@ -472,8 +490,9 @@ public:
 		assert(mNode.type() == pugi::node_element);
 	}
 
-	PugiXmlObjectScope(ScopeUnopened, SerializationContext& serializationContext)
-		: ArchiveScope<TMode>(serializationContext, ScopeUnopened{})
+	template <SerializationResult TResult>
+	PugiXmlObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext)
+		: ArchiveScope<TMode>(serializationContext, unopened)
 	{ }
 
 	/**
@@ -506,13 +525,13 @@ public:
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
 		|| std::is_same_v<T, string_view_type>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
 			auto child = PugiXmlExtensions::GetChild(mNode, PugiXmlExtensions::ToKeyView(key));
 			if (child.empty()) {
-				return false;
+				return SerializationResult::Absent;
 			}
 			return PugiXmlExtensions::LoadValue(child, value, this->GetOptions());
 		}
@@ -520,10 +539,10 @@ public:
 		{
 			auto child = PugiXmlExtensions::AppendChild(mNode, PugiXmlExtensions::ToKeyView(key));
 			if (child.empty()) {
-				return false;
+				return SerializationResult::Skipped;
 			}
 			PugiXmlExtensions::SaveValue(child, value);
-			return true;
+			return SerializationResult::Value;
 		}
 	}
 
@@ -534,23 +553,23 @@ public:
 		{
 			if (auto child = PugiXmlExtensions::GetChild(mNode, PugiXmlExtensions::ToKeyView(key)))
 			{
-				if (child.first_child().type() == pugi::node_element)
-				{
+				const auto firstChildType = child.first_child().type();
+				if (firstChildType == pugi::node_element) {
 					return PugiXmlObjectScope<TMode>(child, ArchiveScope<TMode>::GetContext());
 				}
-				// NULL value from the source XML is excluded from MismatchedTypesPolicy processing
-				if (child.first_child().type() != pugi::node_null)
-				{
-					PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				if (firstChildType == pugi::node_null) {
+					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
+				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto child = PugiXmlExtensions::AppendChild(mNode, PugiXmlExtensions::ToKeyView(key));
 			return child.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlObjectScope<TMode>(child, ArchiveScope<TMode>::GetContext());
 		}
 	}
@@ -562,23 +581,23 @@ public:
 		{
 			if (auto node = PugiXmlExtensions::GetChild(mNode, PugiXmlExtensions::ToKeyView(key)))
 			{
-				if (node.first_child().type() == pugi::node_element)
-				{
+				const auto firstChildType = node.first_child().type();
+				if (firstChildType == pugi::node_element) {
 					return PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 				}
-				// NULL value from the source XML is excluded from MismatchedTypesPolicy processing
-				if (node.first_child().type() != pugi::node_null)
-				{
-					PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				if (firstChildType == pugi::node_null) {
+					return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
+				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = PugiXmlExtensions::AppendChild(mNode, PugiXmlExtensions::ToKeyView(key));
 			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
@@ -654,14 +673,15 @@ public:
 					return PugiXmlArrayScope<TMode>(childNode, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = mRootXml.append_child(PUGIXML_TEXT("array"));
 			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
@@ -678,14 +698,15 @@ public:
 					return PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = PugiXmlExtensions::AppendChild(mRootXml, PugiXmlExtensions::ToKeyView(key));
 			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
@@ -705,14 +726,18 @@ public:
 				{
 					PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
 				}
+				if (node.type() == pugi::node_null) {
+					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+				}
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
+			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = mRootXml.append_child(PUGIXML_TEXT("root"));
 			return node.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlObjectScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
@@ -733,15 +758,18 @@ public:
 				{
 					PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
 				}
+				if (child.type() == pugi::node_null) {
+					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
+				}
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
 			}
-			return PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext());
-			
+			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto child = PugiXmlExtensions::AppendChild(mRootXml, PugiXmlExtensions::ToKeyView(key));
 			return child.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened{}, ArchiveScope<TMode>::GetContext())
+				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
 				: PugiXmlObjectScope<TMode>(child, ArchiveScope<TMode>::GetContext());
 		}
 	}

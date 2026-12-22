@@ -115,7 +115,7 @@ TEST(PugiXmlArchive, ShouldThrowWhenOpeningScopeAfterArrayEnd) {
 	int value = 0;
 
 	// Act / Assert
-	ASSERT_TRUE(arrayScope.SerializeValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, arrayScope.SerializeValue(value));
 	ASSERT_TRUE(arrayScope.IsEnd());
 	EXPECT_THROW(arrayScope.OpenObjectScope(1), BitSerializer::SerializationException);
 }
@@ -734,6 +734,185 @@ TEST(PugiXmlArchive, ValidateNullableFields)
 TEST(PugiXmlArchive, ShouldNotOmitNullableArrayElements)
 {
 	TestOptionalArrayElementsAreNotNullOmitted<XmlArchive>();
+}
+
+//-----------------------------------------------------------------------------
+// Tests of serialization statuses and empty/null XML elements
+//-----------------------------------------------------------------------------
+TEST(PugiXmlArchive, ShouldReturnSerializationStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string xml = R"(<root>
+		<empty/>
+		<emptyLong></emptyLong>
+		<space> </space>
+		<text>5</text>
+		<str>hello</str>
+		<textInvalid>abc</textInvalid>
+		<nested><y/></nested>
+		<nullField/>
+	</root>)";
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+	XmlArchive::input_archive_type archive(xml, context);
+	auto rootScope = archive.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, rootScope.GetResult());
+
+	int intValue = 7;
+	EXPECT_EQ(SerializationResult::Absent, rootScope.SerializeValue("missing", intValue));
+	EXPECT_EQ(SerializationResult::Null, rootScope.SerializeValue("empty", intValue));
+	EXPECT_EQ(7, intValue);
+	EXPECT_EQ(SerializationResult::Null, rootScope.SerializeValue("emptyLong", intValue));
+	EXPECT_EQ(SerializationResult::Null, rootScope.SerializeValue("space", intValue));
+	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("text", intValue));
+	EXPECT_EQ(5, intValue);
+	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("textInvalid", intValue));
+	EXPECT_EQ(5, intValue);
+	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("nested", intValue));
+
+	std::string stringValue = "old";
+	EXPECT_EQ(SerializationResult::Null, Serialize(rootScope, "empty", stringValue));
+	EXPECT_EQ("old", stringValue);
+	EXPECT_EQ(SerializationResult::Value, Serialize(rootScope, "str", stringValue));
+	EXPECT_EQ("hello", stringValue);
+
+	std::nullptr_t nullValue = nullptr;
+	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("nullField", nullValue));
+	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("nested", nullValue));
+	EXPECT_EQ(SerializationResult::Absent, rootScope.SerializeValue("missing", nullValue));
+}
+
+TEST(PugiXmlArchive, ShouldReturnStatusFromNestedScopeOpen)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string xml = R"(<root>
+		<empty/>
+		<nested><y/></nested>
+		<textNode>text</textNode>
+		<nestedArray><value>1</value></nestedArray>
+	</root>)";
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+	XmlArchive::input_archive_type archive(xml, context);
+	auto rootScope = archive.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, rootScope.GetResult());
+
+	auto missingScope = rootScope.OpenObjectScope("missing", 0);
+	EXPECT_FALSE(missingScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Absent, missingScope.GetResult());
+
+	auto emptyScope = rootScope.OpenObjectScope("empty", 0);
+	EXPECT_FALSE(emptyScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Null, emptyScope.GetResult());
+
+	auto textScope = rootScope.OpenObjectScope("textNode", 0);
+	EXPECT_FALSE(textScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Skipped, textScope.GetResult());
+
+	auto nestedScope = rootScope.OpenObjectScope("nested", 0);
+	EXPECT_TRUE(nestedScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Value, nestedScope.GetResult());
+
+	auto arrayScope = rootScope.OpenArrayScope("nestedArray", 0);
+	EXPECT_TRUE(arrayScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+}
+
+TEST(PugiXmlArchive, ShouldReturnRootContainerStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationContext context(BitSerializer::DefaultOptions);
+	const std::string emptyRoot = "<root/>";
+
+	// No-key root scopes open the empty root container
+	{
+		XmlArchive::input_archive_type archive(emptyRoot, context);
+		auto objectScope = archive.OpenObjectScope(0);
+		EXPECT_TRUE(objectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Value, objectScope.GetResult());
+	}
+	{
+		XmlArchive::input_archive_type archive(emptyRoot, context);
+		auto arrayScope = archive.OpenArrayScope(0);
+		EXPECT_TRUE(arrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+	}
+	// Keyed root scopes open the named root container or report Absent
+	{
+		XmlArchive::input_archive_type archive(emptyRoot, context);
+		auto objectScope = archive.OpenObjectScope("root", 0);
+		EXPECT_TRUE(objectScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Value, objectScope.GetResult());
+	}
+	{
+		XmlArchive::input_archive_type archive(emptyRoot, context);
+		auto arrayScope = archive.OpenArrayScope("root", 0);
+		EXPECT_TRUE(arrayScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+	}
+	{
+		XmlArchive::input_archive_type archive(emptyRoot, context);
+		auto missingScope = archive.OpenObjectScope("missing", 0);
+		EXPECT_FALSE(missingScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Absent, missingScope.GetResult());
+	}
+}
+
+TEST(PugiXmlArchive, ShouldReturnAttributeStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string xml = R"(<root attr="5" emptyAttr=""/>)";
+	BitSerializer::SerializationContext context(BitSerializer::DefaultOptions);
+	XmlArchive::input_archive_type archive(xml, context);
+	auto rootScope = archive.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, rootScope.GetResult());
+	auto attributeScope = rootScope.OpenAttributeScope();
+
+	int intValue = 7;
+	EXPECT_EQ(SerializationResult::Absent, attributeScope.SerializeValue("missing", intValue));
+	EXPECT_EQ(7, intValue);
+	EXPECT_EQ(SerializationResult::Value, attributeScope.SerializeValue("attr", intValue));
+	EXPECT_EQ(5, intValue);
+	EXPECT_EQ(SerializationResult::Value, attributeScope.SerializeValue("emptyAttr", intValue));
+	EXPECT_EQ(0, intValue);
+
+	std::string stringValue = "old";
+	EXPECT_EQ(SerializationResult::Absent, Serialize(attributeScope, "missing", stringValue));
+	EXPECT_EQ(SerializationResult::Value, Serialize(attributeScope, "emptyAttr", stringValue));
+	EXPECT_EQ("", stringValue);
+
+	std::nullptr_t nullValue = nullptr;
+	EXPECT_EQ(SerializationResult::Absent, attributeScope.SerializeValue("missing", nullValue));
+}
+
+TEST(PugiXmlArchive, ShouldReturnSaveStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	std::string output;
+	BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	XmlArchive::output_archive_type archive(output, context);
+	{
+		auto objectScope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, objectScope.GetResult());
+		int intValue = 5;
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("i", intValue));
+		std::string_view stringValue = "text";
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("s", stringValue));
+		auto attributeScope = objectScope.OpenAttributeScope();
+		EXPECT_EQ(SerializationResult::Value, attributeScope.SerializeValue("a", intValue));
+	}
+	archive.Finalize();
+	EXPECT_FALSE(output.empty());
 }
 
 //-----------------------------------------------------------------------------

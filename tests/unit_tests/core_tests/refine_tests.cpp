@@ -16,17 +16,46 @@ using namespace BitSerializer;
 //-----------------------------------------------------------------------------
 // Tests for 'Fallback' post-processor
 //-----------------------------------------------------------------------------
-TEST(RefineFallback, ShouldSetFallbackValueWhenNotDeserialized)
+TEST(RefineFallback, ShouldSetFallbackValueWhenAbsent)
 {
 	// Arrange
 	constexpr auto fallback = Refine::Fallback(1.0f);
 	float testValue = 0;
 
 	// Act
-	fallback(testValue, false);
+	fallback(testValue, SerializationResult::Absent);
 
 	// Assert
 	EXPECT_EQ(1.0f, testValue);
+}
+
+TEST(RefineFallback, ShouldSetFallbackValueWhenSkipped)
+{
+	// Arrange
+	constexpr auto fallback = Refine::Fallback(1.0f);
+	float testValue = 0;
+
+	// Act
+	fallback(testValue, SerializationResult::Skipped);
+
+	// Assert
+	EXPECT_EQ(1.0f, testValue);
+}
+
+TEST(RefineFallback, ShouldPreserveExplicitNull)
+{
+	// Arrange
+	constexpr auto fallback = Refine::Fallback(1);
+	std::optional<int> optionalValue;
+	int plainValue = 42;
+
+	// Act
+	fallback(optionalValue, SerializationResult::Null);
+	fallback(plainValue, SerializationResult::Null);
+
+	// Assert
+	EXPECT_FALSE(optionalValue.has_value());
+	EXPECT_EQ(42, plainValue);
 }
 
 TEST(RefineFallback, ShouldDoNothingWhenDeserializedValue)
@@ -36,7 +65,7 @@ TEST(RefineFallback, ShouldDoNothingWhenDeserializedValue)
 	float testValue = 100.f;
 
 	// Act
-	fallback(testValue, true);
+	fallback(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(100.f, testValue);
@@ -49,7 +78,7 @@ TEST(RefineFallback, ShouldSetFallbackValueFromCompatibleType)
 	std::string testValue = "test";
 
 	// Act
-	fallback(testValue, false);
+	fallback(testValue, SerializationResult::Absent);
 
 	// Assert
 	EXPECT_EQ("default", testValue);
@@ -62,7 +91,7 @@ TEST(RefineFallback, ShouldConstructFallbackValueFromVarArgs)
 	std::string testValue = "test";
 
 	// Act
-	fallback(testValue, false);
+	fallback(testValue, SerializationResult::Absent);
 
 	// Assert
 	EXPECT_EQ("---", testValue);
@@ -77,7 +106,7 @@ TEST(RefineFallback, ShouldCopyLvalueFallbackValue)
 	std::string testValue = "test";
 
 	// Act
-	fallback(testValue, false);
+	fallback(testValue, SerializationResult::Absent);
 
 	// Assert
 	EXPECT_EQ("fallback", testValue);
@@ -93,10 +122,32 @@ TEST(RefineTrimWhitespace, ShouldDoNothingWhenNotDeserialized)
 	std::string testValue = " test ";
 
 	// Act
-	trimWhitespace(testValue, false);
+	trimWhitespace(testValue, SerializationResult::Absent);
 
 	// Assert
 	EXPECT_EQ(" test ", testValue);
+}
+
+TEST(RefineTrimWhitespace, ShouldDoNothingForNonValueStatuses)
+{
+	// Arrange
+	constexpr auto trimWhitespace = Refine::TrimWhitespace();
+	std::string absentValue = " test ";
+	std::string nullValue = " test ";
+	std::string skippedValue = " test ";
+	std::optional<std::string> emptyValue;
+
+	// Act
+	trimWhitespace(absentValue, SerializationResult::Absent);
+	trimWhitespace(nullValue, SerializationResult::Null);
+	trimWhitespace(skippedValue, SerializationResult::Skipped);
+	trimWhitespace(emptyValue, SerializationResult::Null);
+
+	// Assert
+	EXPECT_EQ(" test ", absentValue);
+	EXPECT_EQ(" test ", nullValue);
+	EXPECT_EQ(" test ", skippedValue);
+	EXPECT_FALSE(emptyValue.has_value());
 }
 
 TEST(RefineTrimWhitespace, ShouldTrimUtf8String)
@@ -106,7 +157,7 @@ TEST(RefineTrimWhitespace, ShouldTrimUtf8String)
 	std::string testValue = "\t test \t\n";
 
 	// Act
-	trimWhitespace(testValue, true);
+	trimWhitespace(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ("test", testValue);
@@ -119,7 +170,7 @@ TEST(RefineTrimWhitespace, ShouldTrimUtf16String)
 	std::u16string testValue = u"Hello world!\t\n";
 
 	// Act
-	trimWhitespace(testValue, true);
+	trimWhitespace(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(u"Hello world!", testValue);
@@ -132,7 +183,7 @@ TEST(RefineTrimWhitespace, ShouldTrimUtf32String)
 	std::u32string testValue = U"\t t \t\n";
 
 	// Act
-	trimWhitespace(testValue, true);
+	trimWhitespace(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(U"t", testValue);
@@ -145,7 +196,7 @@ TEST(RefineTrimWhitespace, ShouldHandleSingleCharacterString)
 	std::string testValue = "A";
 
 	// Act
-	trimWhitespace(testValue, true);
+	trimWhitespace(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ("A", testValue);
@@ -158,7 +209,7 @@ TEST(RefineTrimWhitespace, ShouldHandleAllWhitespaceString)
 	std::string testValue = " \t\n\r ";
 
 	// Act
-	trimWhitespace(testValue, true);
+	trimWhitespace(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ("", testValue);
@@ -171,7 +222,7 @@ TEST(RefineTrimWhitespace, ShouldIgnoreEmptyString)
 	std::string testValue;
 
 	// Act
-	trimWhitespace(testValue, true);
+	trimWhitespace(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ("", testValue);
@@ -186,9 +237,9 @@ TEST(RefineTrimWhitespace, ShouldSupportOptionalAndSmartPointers)
 	auto uniqueValue = std::make_unique<std::string>(" test ");
 
 	// Act
-	trimWhitespace(optionalValue, true);
-	trimWhitespace(sharedValue, true);
-	trimWhitespace(uniqueValue, true);
+	trimWhitespace(optionalValue, SerializationResult::Value);
+	trimWhitespace(sharedValue, SerializationResult::Value);
+	trimWhitespace(uniqueValue, SerializationResult::Value);
 
 	// Assert
 	ASSERT_TRUE(optionalValue.has_value());
@@ -205,8 +256,8 @@ TEST(RefineTrimWhitespace, ShouldDoNothingForNullableWhenNotDeserialized)
 	auto sharedValue = std::make_shared<std::string>(" test ");
 
 	// Act
-	trimWhitespace(optionalValue, false);
-	trimWhitespace(sharedValue, false);
+	trimWhitespace(optionalValue, SerializationResult::Absent);
+	trimWhitespace(sharedValue, SerializationResult::Absent);
 
 	// Assert
 	ASSERT_TRUE(optionalValue.has_value());
@@ -217,6 +268,28 @@ TEST(RefineTrimWhitespace, ShouldDoNothingForNullableWhenNotDeserialized)
 //-----------------------------------------------------------------------------
 // Tests for 'ToLowerCase' refiner
 //-----------------------------------------------------------------------------
+TEST(RefineToLowerCase, ShouldDoNothingForNonValueStatuses)
+{
+	// Arrange
+	constexpr auto toLowerCase = Refine::ToLowerCase();
+	std::string absentValue = " A B C ";
+	std::string nullValue = " A B C ";
+	std::string skippedValue = " A B C ";
+	std::optional<std::string> emptyValue;
+
+	// Act
+	toLowerCase(absentValue, SerializationResult::Absent);
+	toLowerCase(nullValue, SerializationResult::Null);
+	toLowerCase(skippedValue, SerializationResult::Skipped);
+	toLowerCase(emptyValue, SerializationResult::Null);
+
+	// Assert
+	EXPECT_EQ(" A B C ", absentValue);
+	EXPECT_EQ(" A B C ", nullValue);
+	EXPECT_EQ(" A B C ", skippedValue);
+	EXPECT_FALSE(emptyValue.has_value());
+}
+
 TEST(RefineToLowerCase, ShouldConvertUtf8String)
 {
 	// Arrange
@@ -224,7 +297,7 @@ TEST(RefineToLowerCase, ShouldConvertUtf8String)
 	std::string testValue = " A B C D E F G H I J K L M N O P Q R S T U V W X Y Z ";
 
 	// Act
-	toLowerCase(testValue, true);
+	toLowerCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(" a b c d e f g h i j k l m n o p q r s t u v w x y z ", testValue);
@@ -237,7 +310,7 @@ TEST(RefineToLowerCase, ShouldConvertUtf16String)
 	std::u16string testValue = u" A B C D E F G H I J K L M N O P Q R S T U V W X Y Z ";
 
 	// Act
-	toLowerCase(testValue, true);
+	toLowerCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(u" a b c d e f g h i j k l m n o p q r s t u v w x y z ", testValue);
@@ -250,7 +323,7 @@ TEST(RefineToLowerCase, ShouldConvertUtf32String)
 	std::u32string testValue = U" A B C D E F G H I J K L M N O P Q R S T U V W X Y Z ";
 
 	// Act
-	toLowerCase(testValue, true);
+	toLowerCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(U" a b c d e f g h i j k l m n o p q r s t u v w x y z ", testValue);
@@ -263,7 +336,7 @@ TEST(RefineToLowerCase, ShouldIgnoreUnicodeCharaters)
 	std::u32string testValue = U"HELLO WORLD! ПРИВЕТ МИР!";
 
 	// Act
-	toLowerCase(testValue, true);
+	toLowerCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(U"hello world! ПРИВЕТ МИР!", testValue);
@@ -278,9 +351,9 @@ TEST(RefineToLowerCase, ShouldSupportOptionalAndSmartPointers)
 	auto uniqueValue = std::make_unique<std::string>(" A B C ");
 
 	// Act
-	toLowerCase(optionalValue, true);
-	toLowerCase(sharedValue, true);
-	toLowerCase(uniqueValue, true);
+	toLowerCase(optionalValue, SerializationResult::Value);
+	toLowerCase(sharedValue, SerializationResult::Value);
+	toLowerCase(uniqueValue, SerializationResult::Value);
 
 	// Assert
 	ASSERT_TRUE(optionalValue.has_value());
@@ -296,7 +369,7 @@ TEST(RefineToLowerCase, ShouldNotChangeEmptyOptionalWhenNotDeserialized)
 	std::optional<std::string> optionalValue;
 
 	// Act
-	toLowerCase(optionalValue, false);
+	toLowerCase(optionalValue, SerializationResult::Absent);
 
 	// Assert
 	EXPECT_FALSE(optionalValue.has_value());
@@ -305,6 +378,28 @@ TEST(RefineToLowerCase, ShouldNotChangeEmptyOptionalWhenNotDeserialized)
 //-----------------------------------------------------------------------------
 // Tests for 'ToUpperCase' refiner
 //-----------------------------------------------------------------------------
+TEST(RefineToUpperCase, ShouldDoNothingForNonValueStatuses)
+{
+	// Arrange
+	constexpr auto toUpperCase = Refine::ToUpperCase();
+	std::string absentValue = " a b c ";
+	std::string nullValue = " a b c ";
+	std::string skippedValue = " a b c ";
+	std::optional<std::string> emptyValue;
+
+	// Act
+	toUpperCase(absentValue, SerializationResult::Absent);
+	toUpperCase(nullValue, SerializationResult::Null);
+	toUpperCase(skippedValue, SerializationResult::Skipped);
+	toUpperCase(emptyValue, SerializationResult::Null);
+
+	// Assert
+	EXPECT_EQ(" a b c ", absentValue);
+	EXPECT_EQ(" a b c ", nullValue);
+	EXPECT_EQ(" a b c ", skippedValue);
+	EXPECT_FALSE(emptyValue.has_value());
+}
+
 TEST(RefineToUpperCase, ShouldConvertUtf8String)
 {
 	// Arrange
@@ -312,7 +407,7 @@ TEST(RefineToUpperCase, ShouldConvertUtf8String)
 	std::string testValue = " a b c d e f g h i j k l m n o p q r s t u v w x y z ";
 
 	// Act
-	toUpperCase(testValue, true);
+	toUpperCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(" A B C D E F G H I J K L M N O P Q R S T U V W X Y Z ", testValue);
@@ -325,7 +420,7 @@ TEST(RefineToUpperCase, ShouldConvertUtf16String)
 	std::u16string testValue = u" a b c d e f g h i j k l m n o p q r s t u v w x y z ";
 
 	// Act
-	toUpperCase(testValue, true);
+	toUpperCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(u" A B C D E F G H I J K L M N O P Q R S T U V W X Y Z ", testValue);
@@ -338,7 +433,7 @@ TEST(RefineToUpperCase, ShouldConvertUtf32String)
 	std::u32string testValue = U" a b c d e f g h i j k l m n o p q r s t u v w x y z ";
 
 	// Act
-	toUpperCase(testValue, true);
+	toUpperCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(U" A B C D E F G H I J K L M N O P Q R S T U V W X Y Z ", testValue);
@@ -351,7 +446,7 @@ TEST(RefineToUpperCase, ShouldIgnoreUnicodeCharaters)
 	std::u32string testValue = U"hello world! привет мир!";
 
 	// Act
-	toUpperCase(testValue, true);
+	toUpperCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(U"HELLO WORLD! привет мир!", testValue);
@@ -366,9 +461,9 @@ TEST(RefineToUpperCase, ShouldSupportOptionalAndSmartPointers)
 	auto uniqueValue = std::make_unique<std::string>(" a b c ");
 
 	// Act
-	toUpperCase(optionalValue, true);
-	toUpperCase(sharedValue, true);
-	toUpperCase(uniqueValue, true);
+	toUpperCase(optionalValue, SerializationResult::Value);
+	toUpperCase(sharedValue, SerializationResult::Value);
+	toUpperCase(uniqueValue, SerializationResult::Value);
 
 	// Assert
 	ASSERT_TRUE(optionalValue.has_value());
@@ -387,7 +482,7 @@ TEST(RefineTrimWhitespace, ShouldTrimStringLikeType)
 	TestStringLikeType testValue(" \t test \t\n");
 
 	// Act
-	trimWhitespace(testValue, true);
+	trimWhitespace(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ("test", testValue.GetValue());
@@ -400,7 +495,7 @@ TEST(RefineTrimWhitespace, ShouldNotChangeStringLikeTypeWhenNotDeserialized)
 	TestStringLikeType testValue(" test ");
 
 	// Act
-	trimWhitespace(testValue, false);
+	trimWhitespace(testValue, SerializationResult::Absent);
 
 	// Assert
 	EXPECT_EQ(" test ", testValue.GetValue());
@@ -413,7 +508,7 @@ TEST(RefineToLowerCase, ShouldConvertStringLikeType)
 	TestStringLikeType testValue(" A B C ");
 
 	// Act
-	toLowerCase(testValue, true);
+	toLowerCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(" a b c ", testValue.GetValue());
@@ -426,7 +521,7 @@ TEST(RefineToUpperCase, ShouldConvertStringLikeType)
 	TestStringLikeType testValue(" a b c ");
 
 	// Act
-	toUpperCase(testValue, true);
+	toUpperCase(testValue, SerializationResult::Value);
 
 	// Assert
 	EXPECT_EQ(" A B C ", testValue.GetValue());

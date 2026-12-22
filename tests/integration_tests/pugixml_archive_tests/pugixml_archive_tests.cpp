@@ -476,6 +476,21 @@ TEST(PugiXmlArchive, ThrowValidationExceptionWhenMissedRequiredValue) {
 	TestValidationForNamedValues<XmlArchive, TestClassForCheckValidation<int[3]>>();
 }
 
+TEST(PugiXmlArchive, ValidateMissingField)
+{
+	TestValidationStatusesOnMissingField<XmlArchive>();
+}
+
+TEST(PugiXmlArchive, ValidateNullValue)
+{
+	TestValidationStatusesOnNull<XmlArchive>();
+}
+
+TEST(PugiXmlArchive, FallbackOnSkippedValue)
+{
+	TestFallbackOnSkippedValue<XmlArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Test MismatchedTypesPolicy::ThrowError
 //-----------------------------------------------------------------------------

@@ -18,12 +18,28 @@ class TestValidatorClass
 {
 public:
 	template <class TValue>
-	std::optional<std::string> operator() (const TValue&, const bool) const noexcept {
+	std::optional<std::string> operator() (const TValue&, const SerializationResult) const noexcept {
 		return std::nullopt;
 	}
 };
 
 class TestRefinerClass
+{
+public:
+	template <class TValue>
+	void operator() (const TValue&, const SerializationResult) const noexcept {}
+};
+
+class TestLegacyValidatorClass
+{
+public:
+	template <class TValue>
+	std::optional<std::string> operator() (const TValue&, const bool) const noexcept {
+		return std::nullopt;
+	}
+};
+
+class TestLegacyRefinerClass
 {
 public:
 	template <class TValue>
@@ -43,6 +59,8 @@ TEST(ValidationTraits, ShouldCheckThatIsValidator)
 	EXPECT_FALSE(testResult2);
 	const bool testResult3 = Detail::is_validator_v<TestNotSerializableClass, int>;
 	EXPECT_FALSE(testResult3);
+	const bool testResult4 = Detail::is_validator_v<TestLegacyValidatorClass, int>;
+	EXPECT_FALSE(testResult4);
 }
 
 TEST(ValidationTraits, ShouldCheckThatIsRefiner)
@@ -53,10 +71,14 @@ TEST(ValidationTraits, ShouldCheckThatIsRefiner)
 	EXPECT_FALSE(testResult2);
 	const bool testResult3 = Detail::is_refiner_v<TestNotSerializableClass, int>;
 	EXPECT_FALSE(testResult3);
+	const bool testResult4 = Detail::is_refiner_v<TestLegacyRefinerClass, int>;
+	EXPECT_FALSE(testResult4);
 }
 
 TEST(ValidationTraits, ShouldDetectBuiltInValidatorsAndRefinersForNullableValues)
 {
+	EXPECT_TRUE((Detail::is_validator_v<Validate::Required, std::optional<std::string>>));
+	EXPECT_TRUE((Detail::is_validator_v<Validate::NotNull, std::optional<std::string>>));
 	EXPECT_TRUE((Detail::is_validator_v<Validate::Email, std::optional<std::string>>));
 	EXPECT_TRUE((Detail::is_validator_v<Validate::MinSize, std::shared_ptr<std::string>>));
 	EXPECT_FALSE((Detail::is_validator_v<Validate::Email, int>));

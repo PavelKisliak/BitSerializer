@@ -319,6 +319,16 @@ TEST_F(CsvArchiveTests, ThrowValidationExceptionWhenMissedRequiredValue) {
 	TestValidationForNamedValues<CsvArchive, TestClassForCheckValidation<int>>();
 }
 
+TEST_F(CsvArchiveTests, ValidateMissingField)
+{
+	TestValidationStatusesOnMissingField<CsvArchive>();
+}
+
+TEST_F(CsvArchiveTests, FallbackOnSkippedValue)
+{
+	TestFallbackOnSkippedValue<CsvArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Test MismatchedTypesPolicy::ThrowError
 //-----------------------------------------------------------------------------

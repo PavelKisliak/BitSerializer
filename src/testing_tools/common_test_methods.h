@@ -637,6 +637,121 @@ void TestValidationForNamedValues()
 }
 
 /**
+ * @brief Tests validators and refiners on a missing named field.
+ *
+ * `Required()` rejects the absent field, `Validate::NotNull()` accepts it and `Refine::Fallback()` applies the default.
+ *
+ * @tparam TArchive The archive type used for serialization.
+ */
+template <typename TArchive>
+void TestValidationStatusesOnMissingField()
+{
+	TestClassWithDynamicKey<int> source[1] = { TestClassWithDynamicKey<int>("OtherKey", 1) };
+	typename TArchive::preferred_output_type outputArchive{};
+	BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+	using TRequiredTarget = TestClassWithSubType<int, BitSerializer::Validate::Required>;
+	TRequiredTarget requiredTarget[1] = { TRequiredTarget(5, BitSerializer::Validate::Required()) };
+	const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<TArchive>(requiredTarget, outputArchive);
+	});
+	EXPECT_EQ(BitSerializer::SerializationErrorCode::FailedValidation, ex.GetErrorCode());
+	ASSERT_EQ(1U, ex.GetValidationErrors().size());
+	EXPECT_EQ("Value is required", ex.GetValidationErrors().begin()->second.front());
+
+	using TNotNullTarget = TestClassWithSubType<int, BitSerializer::Validate::NotNull>;
+	TNotNullTarget notNullTarget[1] = { TNotNullTarget(5, BitSerializer::Validate::NotNull()) };
+	EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(notNullTarget, outputArchive));
+	EXPECT_EQ(5, notNullTarget[0].GetValue());
+
+	using TFallbackTarget = TestClassWithSubType<int, BitSerializer::Refine::Fallback<int>>;
+	TFallbackTarget fallbackTarget[1] = { TFallbackTarget(5, BitSerializer::Refine::Fallback(42)) };
+	EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(fallbackTarget, outputArchive));
+	EXPECT_EQ(42, fallbackTarget[0].GetValue());
+}
+
+/**
+ * @brief Tests validators and refiners on an explicit `null` value.
+ *
+ * Intended for archives that can represent `null` (not CSV).
+ *
+ * @tparam TArchive The archive type used for serialization.
+ */
+template <typename TArchive>
+void TestValidationStatusesOnNull()
+{
+	using TSource = TestClassWithSubType<std::optional<int>>;
+	TSource source[1] = { TSource(std::optional<int>()) };
+	typename TArchive::preferred_output_type outputArchive{};
+	BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+	// Required accepts null for a nullable-capable target
+	using TRequiredOptionalTarget = TestClassWithSubType<std::optional<int>, BitSerializer::Validate::Required>;
+	TRequiredOptionalTarget requiredOptionalTarget[1] = {
+		TRequiredOptionalTarget(std::optional<int>(5), BitSerializer::Validate::Required())
+	};
+	EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(requiredOptionalTarget, outputArchive));
+	EXPECT_FALSE(requiredOptionalTarget[0].GetValue().has_value());
+
+	// Required rejects null for a non-nullable target
+	using TRequiredTarget = TestClassWithSubType<int, BitSerializer::Validate::Required>;
+	TRequiredTarget requiredTarget[1] = { TRequiredTarget(5, BitSerializer::Validate::Required()) };
+	const auto requiredEx = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<TArchive>(requiredTarget, outputArchive);
+	});
+	EXPECT_EQ(BitSerializer::SerializationErrorCode::FailedValidation, requiredEx.GetErrorCode());
+	ASSERT_EQ(1U, requiredEx.GetValidationErrors().size());
+	EXPECT_EQ("Value is required", requiredEx.GetValidationErrors().begin()->second.front());
+	EXPECT_EQ(5, requiredTarget[0].GetValue());
+
+	// NotNull rejects null
+	using TNotNullTarget = TestClassWithSubType<std::optional<int>, BitSerializer::Validate::NotNull>;
+	TNotNullTarget notNullTarget[1] = {
+		TNotNullTarget(std::optional<int>(5), BitSerializer::Validate::NotNull())
+	};
+	const auto notNullEx = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<TArchive>(notNullTarget, outputArchive);
+	});
+	EXPECT_EQ(BitSerializer::SerializationErrorCode::FailedValidation, notNullEx.GetErrorCode());
+	ASSERT_EQ(1U, notNullEx.GetValidationErrors().size());
+	EXPECT_EQ("Value must not be null", notNullEx.GetValidationErrors().begin()->second.front());
+
+	// Fallback preserves an explicit null
+	using TFallbackOptionalTarget = TestClassWithSubType<std::optional<int>, BitSerializer::Refine::Fallback<int>>;
+	TFallbackOptionalTarget fallbackOptionalTarget[1] = {
+		TFallbackOptionalTarget(std::optional<int>(5), BitSerializer::Refine::Fallback(42))
+	};
+	EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(fallbackOptionalTarget, outputArchive));
+	EXPECT_FALSE(fallbackOptionalTarget[0].GetValue().has_value());
+
+	using TFallbackTarget = TestClassWithSubType<int, BitSerializer::Refine::Fallback<int>>;
+	TFallbackTarget fallbackTarget[1] = { TFallbackTarget(5, BitSerializer::Refine::Fallback(42)) };
+	EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(fallbackTarget, outputArchive));
+	EXPECT_EQ(5, fallbackTarget[0].GetValue());
+}
+
+/**
+ * @brief Tests that `Refine::Fallback()` applies when a value is skipped by `MismatchedTypesPolicy::Skip`.
+ *
+ * @tparam TArchive The archive type used for serialization.
+ */
+template <typename TArchive>
+void TestFallbackOnSkippedValue()
+{
+	using TSource = TestClassWithSubType<std::string>;
+	TSource source[1] = { TSource(std::string("invalid")) };
+	typename TArchive::preferred_output_type outputArchive{};
+	BitSerializer::SaveObject<TArchive>(source, outputArchive);
+
+	using TTarget = TestClassWithSubType<int, BitSerializer::Refine::Fallback<int>>;
+	TTarget target[1] = { TTarget(5, BitSerializer::Refine::Fallback(42)) };
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	EXPECT_NO_THROW(BitSerializer::LoadObject<TArchive>(target, outputArchive, options));
+	EXPECT_EQ(42, target[0].GetValue());
+}
+
+/**
  * @brief Tests overflow handling policy during deserialzation.
  *
  * @tparam TArchive The archive type used for serialization.

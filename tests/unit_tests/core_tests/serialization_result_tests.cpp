@@ -81,7 +81,7 @@ TEST(SerializationResult, PropagatesStatusToOptional)
 		std::optional<int> value;
 		EXPECT_EQ(SerializationResult::Value, Serialize(scope, std::wstring(L"field"), value));
 		ASSERT_TRUE(value.has_value());
-		EXPECT_EQ(42, *value);
+		EXPECT_EQ(42, *value); // NOLINT(bugprone-unchecked-optional-access) - The test checks has_value() above.
 	}
 
 	// Missing key into optional

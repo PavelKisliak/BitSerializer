@@ -386,6 +386,21 @@ TEST(RapidYamlArchive, ThrowValidationExceptionWhenMissedRequiredValue) {
 	TestValidationForNamedValues<YamlArchive, TestClassForCheckValidation<int[3]>>();
 }
 
+TEST(RapidYamlArchive, ValidateMissingField)
+{
+	TestValidationStatusesOnMissingField<YamlArchive>();
+}
+
+TEST(RapidYamlArchive, ValidateNullValue)
+{
+	TestValidationStatusesOnNull<YamlArchive>();
+}
+
+TEST(RapidYamlArchive, FallbackOnSkippedValue)
+{
+	TestFallbackOnSkippedValue<YamlArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Test MismatchedTypesPolicy::ThrowError
 //-----------------------------------------------------------------------------

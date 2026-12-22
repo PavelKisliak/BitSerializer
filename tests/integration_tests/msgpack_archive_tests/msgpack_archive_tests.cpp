@@ -605,6 +605,21 @@ TEST(MsgPackArchive, ThrowValidationExceptionWhenMissedRequiredValue) {
 	TestValidationForNamedValues<MsgPackArchive, TestClassForCheckValidation<int[3]>>();
 }
 
+TEST(MsgPackArchive, ValidateMissingField)
+{
+	TestValidationStatusesOnMissingField<MsgPackArchive>();
+}
+
+TEST(MsgPackArchive, ValidateNullValue)
+{
+	TestValidationStatusesOnNull<MsgPackArchive>();
+}
+
+TEST(MsgPackArchive, FallbackOnSkippedValue)
+{
+	TestFallbackOnSkippedValue<MsgPackArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Test MismatchedTypesPolicy::ThrowError
 //-----------------------------------------------------------------------------

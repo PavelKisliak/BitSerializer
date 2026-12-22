@@ -919,6 +919,21 @@ TEST(JsonArchive, ThrowValidationExceptionWhenMissedRequiredValue) {
 	TestValidationForNamedValues<JsonArchive, TestClassForCheckValidation<int[3]>>();
 }
 
+TEST(JsonArchive, ValidateMissingField)
+{
+	TestValidationStatusesOnMissingField<JsonArchive>();
+}
+
+TEST(JsonArchive, ValidateNullValue)
+{
+	TestValidationStatusesOnNull<JsonArchive>();
+}
+
+TEST(JsonArchive, FallbackOnSkippedValue)
+{
+	TestFallbackOnSkippedValue<JsonArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Test MismatchedTypesPolicy::ThrowError
 //-----------------------------------------------------------------------------

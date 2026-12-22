@@ -30,28 +30,28 @@ namespace BitSerializer::Json::Detail
 
 		void ReadKey(std::string_view& key) override;
 
-		bool ReadValue(std::nullptr_t&) override;
-		bool ReadValue(bool& value) override;
+		SerializationResult ReadValue(std::nullptr_t&) override;
+		SerializationResult ReadValue(bool& value) override;
 
-		bool ReadValue(uint8_t& value) override;
-		bool ReadValue(uint16_t& value) override;
-		bool ReadValue(uint32_t& value) override;
-		bool ReadValue(uint64_t& value) override;
+		SerializationResult ReadValue(uint8_t& value) override;
+		SerializationResult ReadValue(uint16_t& value) override;
+		SerializationResult ReadValue(uint32_t& value) override;
+		SerializationResult ReadValue(uint64_t& value) override;
 
-		bool ReadValue(char& value) override;
-		bool ReadValue(int8_t& value) override;
-		bool ReadValue(int16_t& value) override;
-		bool ReadValue(int32_t& value) override;
-		bool ReadValue(int64_t& value) override;
+		SerializationResult ReadValue(char& value) override;
+		SerializationResult ReadValue(int8_t& value) override;
+		SerializationResult ReadValue(int16_t& value) override;
+		SerializationResult ReadValue(int32_t& value) override;
+		SerializationResult ReadValue(int64_t& value) override;
 
-		bool ReadValue(float& value) override;
-		bool ReadValue(double& value) override;
-		bool ReadValue(long double& value) override;
+		SerializationResult ReadValue(float& value) override;
+		SerializationResult ReadValue(double& value) override;
+		SerializationResult ReadValue(long double& value) override;
 
-		bool ReadValue(std::string_view& value) override;
-		bool ReadValue(std::string& value) override;
+		SerializationResult ReadValue(std::string_view& value) override;
+		SerializationResult ReadValue(std::string& value) override;
 
-		bool ReadRawValue(std::string& value) override;
+		SerializationResult ReadRawValue(std::string& value) override;
 
 		[[nodiscard]] ValueType ReadValueType() override;
 
@@ -59,11 +59,11 @@ namespace BitSerializer::Json::Detail
 
 		void ReadValueSeparator() override;
 
-		bool OpenArray() override;
+		SerializationResult OpenArray() override;
 		bool IsArrayEnd() override;
 		void CloseArray(bool expectedComma) override;
 
-		bool OpenObject() override;
+		SerializationResult OpenObject() override;
 		bool IsObjectEnd() override;
 		void CloseObject(bool expectedComma) override;
 
@@ -71,9 +71,9 @@ namespace BitSerializer::Json::Detail
 		ValueType ReadValueTypeImpl();
 		bool ReadStringImpl(std::string& outValue);
 		template <typename T>
-		bool ReadNumberImpl(T& value);
+		SerializationResult ReadNumberImpl(T& value);
 		void SkipValueImpl();
-		void HandleMismatchedTypesPolicyStream();
+		SerializationResult HandleMismatchedTypesPolicyStream();
 
 		Convert::Utf::EncodedStreamReader<char> mEncodedStreamReader;
 		std::string mKeyBuffer;

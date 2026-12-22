@@ -107,7 +107,7 @@ void TestGetPathInJsonArrayScopeWhenLoading()
 				+ TArchive::path_separator + BitSerializer::Convert::ToString(k + 1)
 				+ TArchive::path_separator + BitSerializer::Convert::ToString(i);
 			ASSERT_EQ(subArrayScope.GetPath(), expectedPath);
-			ASSERT_TRUE(subArrayScope.SerializeValue(loadValue));
+			ASSERT_EQ(BitSerializer::SerializationResult::Value, subArrayScope.SerializeValue(loadValue));
 		}
 	}
 }

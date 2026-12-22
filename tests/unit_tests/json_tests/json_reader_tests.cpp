@@ -27,7 +27,7 @@ TYPED_TEST(JsonReaderTest, ReadNull)
 {
 	std::nullptr_t value{};
 	this->PrepareReader("\n\t null");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 }
 
 TYPED_TEST(JsonReaderTest, ReadNullShouldThrowExceptionWhenEmptyJson)
@@ -75,8 +75,27 @@ TYPED_TEST(JsonReaderTest, ReadNullShouldSkipValueWhenMismatchedTypes)
 {
 	std::nullptr_t value{};
 	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Null should be skipped";
+}
+
+TYPED_TEST(JsonReaderTest, ReadNullIntoNonNullTargetShouldReturnNull)
+{
+	this->PrepareReader("null");
+	int value = 42;
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(42, value);
+	EXPECT_TRUE(this->mJsonReader->IsEnd());
+}
+
+TYPED_TEST(JsonReaderTest, ReadNullIntoNonNullTargetShouldReturnNullWithThrowPolicy)
+{
+	this->PrepareReader("null", BitSerializer::OverflowNumberPolicy::ThrowError,
+		BitSerializer::MismatchedTypesPolicy::ThrowError);
+	int value = 42;
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(42, value);
+	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
 
 //-----------------------------------------------------------------------------
@@ -87,11 +106,11 @@ TYPED_TEST(JsonReaderTest, ReadBoolean)
 	bool value = false;
 
 	this->PrepareReader("\n\t true");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(true, value);
 
 	this->PrepareReader("\n\t false");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(false, value);
 }
 
@@ -140,7 +159,7 @@ TYPED_TEST(JsonReaderTest, ReadBooleanShouldSkipValueWhenMismatchedTypes)
 {
 	bool value = false;
 	this->PrepareReader("[true]", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
 	EXPECT_FALSE(value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -150,11 +169,11 @@ TYPED_TEST(JsonReaderTest, ReadBooleanFromZeroAndOne)
 	bool value = true;
 
 	this->PrepareReader("1");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_TRUE(value);
 
 	this->PrepareReader("0");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_FALSE(value);
 }
 
@@ -189,11 +208,11 @@ TYPED_TEST(JsonReaderTest, ReadInt8)
 	int8_t value = -1;
 
 	this->PrepareReader("  -128, ");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int8_t>::min(), value);
 
 	this->PrepareReader("\n\r\t127");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int8_t>::max(), value);
 }
 
@@ -232,11 +251,11 @@ TYPED_TEST(JsonReaderTest, ReadUInt8)
 	uint8_t value = 1;
 
 	this->PrepareReader(" 0, ");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint8_t>::min(), value);
 
 	this->PrepareReader("\n\t 255 ");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint8_t>::max(), value);
 }
 
@@ -272,11 +291,11 @@ TYPED_TEST(JsonReaderTest, ReadInt16)
 	int16_t value = -1;
 
 	this->PrepareReader("\n\t -32768");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int16_t>::min(), value);
 
 	this->PrepareReader("\n\t 32767");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int16_t>::max(), value);
 }
 
@@ -314,7 +333,7 @@ TYPED_TEST(JsonReaderTest, ReadUInt16)
 {
 	uint16_t value = 1;
 	this->PrepareReader("\n\t 65535");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint16_t>::max(), value);
 }
 
@@ -350,11 +369,11 @@ TYPED_TEST(JsonReaderTest, ReadInt32)
 	int32_t value = -1;
 
 	this->PrepareReader("\n\t -2147483648");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int32_t>::min(), value);
 
 	this->PrepareReader("\n\t 2147483647");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int32_t>::max(), value);
 }
 
@@ -376,7 +395,7 @@ TYPED_TEST(JsonReaderTest, ReadInt32ShouldSkipValueWhenOverflow)
 {
 	this->PrepareReader("2147483648", BitSerializer::OverflowNumberPolicy::Skip);
 	int32_t value = 42;
-	EXPECT_FALSE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -402,7 +421,7 @@ TYPED_TEST(JsonReaderTest, ReadUInt32)
 	uint32_t value = 1;
 
 	this->PrepareReader(" \n\t 4294967295");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint32_t>::max(), value);
 }
 
@@ -438,11 +457,11 @@ TYPED_TEST(JsonReaderTest, ReadInt64)
 	int64_t value = -1;
 
 	this->PrepareReader("\n\t -9223372036854775808");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int64_t>::min(), value);
 
 	this->PrepareReader("\n\t 9223372036854775807");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<int64_t>::max(), value);
 }
 
@@ -475,7 +494,7 @@ TYPED_TEST(JsonReaderTest, ReadInt64ShouldSkipValueWhenMismatchedTypes)
 {
 	this->PrepareReader("3.14", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int64_t int64 = 0x1020;
-	EXPECT_FALSE(this->mJsonReader->ReadValue(int64));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(int64));
 	EXPECT_EQ(0x1020, int64);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -487,7 +506,7 @@ TYPED_TEST(JsonReaderTest, ReadUInt64)
 	uint64_t value = 1;
 
 	this->PrepareReader(" \n\t 18446744073709551615");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(std::numeric_limits<uint64_t>::max(), value);
 }
 
@@ -520,7 +539,7 @@ TYPED_TEST(JsonReaderTest, ReadUInt64ShouldSkipValueWhenMismatchedTypes)
 {
 	uint64_t uInt64 = 123;
 	this->PrepareReader("3.14", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->ReadValue(uInt64));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(uInt64));
 	EXPECT_EQ(123, uInt64);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -529,7 +548,7 @@ TYPED_TEST(JsonReaderTest, ReadUInt64ShouldSkipValueWhenNegative)
 {
 	uint64_t uInt64 = 123;
 	this->PrepareReader("-1", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->ReadValue(uInt64));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(uInt64));
 	EXPECT_EQ(123, uInt64);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -538,7 +557,7 @@ TYPED_TEST(JsonReaderTest, ReadFixedTypeShouldReturnFalseWhenValueIsSkipped)
 {
 	this->PrepareReader("\"text\"", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	long long value = 42;
-	EXPECT_FALSE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -562,7 +581,7 @@ TYPED_TEST(JsonReaderTest, ReadChar)
 {
 	char value{};
 	this->PrepareReader("65");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ('A', value);
 }
 
@@ -574,7 +593,7 @@ TYPED_TEST(JsonReaderTest, ReadFloat)
 	this->PrepareReader("\n\t 3.14");
 	float value{};
 
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_FLOAT_EQ(3.14f, value);
 }
 
@@ -596,7 +615,7 @@ TYPED_TEST(JsonReaderTest, ReadFloatShouldSkipValueWhenMismatchedTypes)
 {
 	float value;
 	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
 
@@ -619,7 +638,7 @@ TYPED_TEST(JsonReaderTest, ReadDouble)
 	this->PrepareReader("\n\t 3.141592654");
 	double value{};
 
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_DOUBLE_EQ(3.141592654, value);
 }
 
@@ -633,7 +652,7 @@ TYPED_TEST(JsonReaderTest, ReadDoubleShouldUseDotInCommaLocale)
 
 	double value{};
 	this->PrepareReader("1.5");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_DOUBLE_EQ(1.5, value);
 }
 #endif
@@ -656,7 +675,7 @@ TYPED_TEST(JsonReaderTest, ReadDoubleShouldSkipValueWhenMismatchedTypes)
 {
 	double value;
 	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
 
@@ -664,7 +683,7 @@ TYPED_TEST(JsonReaderTest, ReadDoubleShouldSkipValueWhenOverflow)
 {
 	this->PrepareReader("1e400", BitSerializer::OverflowNumberPolicy::Skip);
 	double value = 42.0;
-	EXPECT_FALSE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
 	EXPECT_DOUBLE_EQ(42.0, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -685,7 +704,7 @@ TYPED_TEST(JsonReaderTest, ReadLongDouble)
 {
 	long double value{};
 	this->PrepareReader("1.5");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	GTestExpectEq(1.5L, value);
 }
 
@@ -696,20 +715,20 @@ TYPED_TEST(JsonReaderTest, ReadNumber)
 {
 	this->PrepareReader("1e5");
 	double doubleValue{};
-	EXPECT_TRUE(this->mJsonReader->ReadValue(doubleValue));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(doubleValue));
 	EXPECT_DOUBLE_EQ(100000.0, doubleValue);
 
 	this->PrepareReader("-1.5E-2");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(doubleValue));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(doubleValue));
 	EXPECT_DOUBLE_EQ(-0.015, doubleValue);
 
 	this->PrepareReader("-0");
 	int32_t intValue{};
-	EXPECT_TRUE(this->mJsonReader->ReadValue(intValue));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(intValue));
 	EXPECT_EQ(0, intValue);
 
 	this->PrepareReader("2147483647");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(intValue));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(intValue));
 	EXPECT_EQ(std::numeric_limits<int32_t>::max(), intValue);
 }
 
@@ -779,7 +798,7 @@ TYPED_TEST(JsonReaderTest, ReadNumberAtChunkBoundary)
 	const std::string testJson = std::string(1022, ' ') + "12345";
 	this->PrepareReader(testJson);
 	int32_t value{};
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(12345, value);
 }
 
@@ -789,7 +808,7 @@ TYPED_TEST(JsonReaderTest, ReadLongFloatAtChunkBoundary)
 	const std::string testJson = "1." + std::string(70, '0') + "1";
 	this->PrepareReader(testJson);
 	double value{};
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_DOUBLE_EQ(1.0, value);
 }
 #endif
@@ -803,17 +822,17 @@ TYPED_TEST(JsonReaderTest, ReadString)
 
 	// Empty string
 	this->PrepareReader(R"("")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("", actualStr);
 
 	// ASCII string with spaces
 	this->PrepareReader(R"(	 "  Hello world!  "		)");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("  Hello world!  ", actualStr);
 
 	// String with digits and symbols
 	this->PrepareReader(R"("123!@#$%^&*()_+-=[]{}|;:,.<>?")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("123!@#$%^&*()_+-=[]{}|;:,.<>?", actualStr);
 }
 
@@ -822,7 +841,7 @@ TYPED_TEST(JsonReaderTest, ReadStringWithEscapedQuotes)
 	std::string_view actualStr;
 
 	this->PrepareReader(R"("He said \"Hello\"")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(R"(He said "Hello")", actualStr);
 }
 
@@ -832,22 +851,22 @@ TYPED_TEST(JsonReaderTest, ReadStringWithEscapeSequences)
 
 	// Backslashes
 	this->PrepareReader(R"("C:\\Windows\\System32")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(R"(C:\Windows\System32)", actualStr);
 
 	// Common escape sequences
 	this->PrepareReader(R"("Line1\nLine2\tTabbed\rEnd")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("Line1\nLine2\tTabbed\rEnd", actualStr);
 
 	// Forward slashes (optional in JSON)
 	this->PrepareReader(R"("https:\/\/example.com")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("https://example.com", actualStr);
 
 	// Mixed escapes
 	this->PrepareReader(R"("\"\\\/\b\f\n\r\t")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("\"\\/\b\f\n\r\t", actualStr);
 }
 
@@ -856,7 +875,7 @@ TYPED_TEST(JsonReaderTest, ReadStringDirectlyToStdString)
 	std::string actualStr = "stale value";
 
 	this->PrepareReader(R"("Line1\nLine2\tEnd")");
-	ASSERT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("Line1\nLine2\tEnd", actualStr);
 }
 
@@ -865,7 +884,7 @@ TYPED_TEST(JsonReaderTest, ReadUnescapedStringDirectlyToStdString)
 	std::string actualStr = "stale value";
 
 	this->PrepareReader(R"("plain text")");
-	ASSERT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("plain text", actualStr);
 }
 
@@ -886,7 +905,7 @@ TYPED_TEST(JsonReaderTest, ReadStringDirectlyToStdStringShouldSkipValueWhenMisma
 	std::string actualStr = "stale value";
 	this->PrepareReader("[true]", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 
-	EXPECT_FALSE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("stale value", actualStr);
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
@@ -897,17 +916,17 @@ TYPED_TEST(JsonReaderTest, ReadStringWithUnicodeEscape)
 
 	// ASCII
 	this->PrepareReader(R"("\u0041")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("A", actualStr);
 
 	// non-ASCII
 	this->PrepareReader(R"("\u00E9")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(UTF8("é"), actualStr);
 
 	// Multiple unicode escapes
 	this->PrepareReader(R"("\u03B1\u03B2\u03B3")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(UTF8("αβγ"), actualStr);
 }
 
@@ -1034,7 +1053,7 @@ TYPED_TEST(JsonReaderTest, ReadStringWithSurrogatePairs)
 {
 	std::string_view actualStr;
 	this->PrepareReader(R"("\uD83D\uDE00test\uD83D\uDE00")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(UTF8("😀test😀"), actualStr);
 }
 
@@ -1042,7 +1061,7 @@ TYPED_TEST(JsonReaderTest, ReadStringWithMultipleSurrogatePairs)
 {
 	std::string_view actualStr;
 	this->PrepareReader(R"("\uD83D\uDE00\uD83D\uDE01\uD83D\uDE02")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(UTF8("😀😁😂"), actualStr);
 }
 
@@ -1050,7 +1069,7 @@ TYPED_TEST(JsonReaderTest, ReadStringWithSurrogatePairAndEscapes)
 {
 	std::string_view actualStr;
 	this->PrepareReader(R"("hello\n\uD83D\uDE00\tworld")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(UTF8("hello\n😀\tworld"), actualStr);
 }
 
@@ -1058,7 +1077,7 @@ TYPED_TEST(JsonReaderTest, ReadStringWithHighBmpUnicodeEscape)
 {
 	std::string_view actualStr;
 	this->PrepareReader(R"("\uFFFD")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(UTF8("\uFFFD"), actualStr);
 }
 
@@ -1066,7 +1085,7 @@ TYPED_TEST(JsonReaderTest, ReadStringWithBomUnicodeEscape)
 {
 	std::string_view actualStr;
 	this->PrepareReader(R"("\uFEFF")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(UTF8("\uFEFF"), actualStr);
 }
 
@@ -1074,7 +1093,7 @@ TYPED_TEST(JsonReaderTest, ReadStringWithNullUnicodeEscape)
 {
 	std::string_view actualStr;
 	this->PrepareReader(R"("\u0000")");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(std::string_view("\0", 1), actualStr);
 }
 
@@ -1138,7 +1157,7 @@ TYPED_TEST(JsonReaderTest, ReadLongString)
 	const std::string expectedValue = this->GenTestString(chunkSize * 5);
 	std::string_view actualStr;
 	this->PrepareReader("\"" + expectedValue + "\"");
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(expectedValue, actualStr);
 }
 
@@ -1149,7 +1168,7 @@ TYPED_TEST(JsonReaderTest, ReadLongStringWithEscapeAtChunkBoundary)
 	std::string testJson = "\"" + prefix + "\\u0041" + this->GenTestString(chunkSize) + "\"";
 	std::string_view actualStr;
 	this->PrepareReader(testJson);
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(prefix + "A" + this->GenTestString(chunkSize), actualStr);
 }
 
@@ -1159,7 +1178,7 @@ TYPED_TEST(JsonReaderTest, ReadLongStringWithSurrogatePairAtChunkBoundary)
 	std::string testJson = "\"" + prefix + "\\uD83D\\uDE00" + this->GenTestString(chunkSize) + "\"";
 	std::string_view actualStr;
 	this->PrepareReader(testJson);
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(prefix + UTF8("😀") + this->GenTestString(chunkSize), actualStr);
 }
 
@@ -1170,7 +1189,7 @@ TYPED_TEST(JsonReaderTest, ReadLongStringWithEscapedQuoteAtChunkBoundary)
 	std::string testJson = "\"" + prefix + "\\\"" + this->GenTestString(chunkSize) + "\"";
 	std::string_view actualStr;
 	this->PrepareReader(testJson);
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(prefix + "\"" + this->GenTestString(chunkSize), actualStr);
 }
 
@@ -1187,7 +1206,7 @@ TYPED_TEST(JsonReaderTest, ReadLongStringWithMultipleEscapes)
 	testJson += "\"";
 	std::string_view actualStr;
 	this->PrepareReader(testJson);
-	EXPECT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(expected, actualStr);
 }
 
@@ -1198,7 +1217,7 @@ TYPED_TEST(JsonReaderTest, ReadLongEscapedStringDirectlyToStdStringAtChunkBounda
 	std::string actualStr = "stale value";
 
 	this->PrepareReader("\"" + prefix + "\\u0041" + suffix + "\"");
-	ASSERT_TRUE(this->mJsonReader->ReadValue(actualStr));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ(prefix + "A" + suffix, actualStr);
 }
 
@@ -1265,7 +1284,7 @@ TYPED_TEST(JsonReaderTest, ReadStringShouldSkipValueWhenMismatchedTypes)
 {
 	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view actualStr;
-	EXPECT_FALSE(this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
 
@@ -1275,7 +1294,7 @@ TYPED_TEST(JsonReaderTest, ReadStringShouldSkipValueWhenMismatchedTypes)
 TYPED_TEST(JsonReaderTest, ReadArrayWithEmptySize)
 {
 	this->PrepareReader("[]");
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	EXPECT_TRUE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->CloseArray(true);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
@@ -1285,44 +1304,44 @@ TYPED_TEST(JsonReaderTest, ReadArrayWithPrimitives)
 {
 	std::string testJson = R"([true, false, 123456789, 3.14, "text", null])";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	ASSERT_FALSE(this->mJsonReader->IsArrayEnd());
 	ASSERT_FALSE(this->mJsonReader->IsEnd());
 
 	// Read boolean
 	bool boolean = false;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(boolean));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(boolean));
 	EXPECT_TRUE(boolean);
 	this->mJsonReader->ReadValueSeparator();
-	ASSERT_TRUE(this->mJsonReader->ReadValue(boolean));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(boolean));
 	EXPECT_FALSE(boolean);
 	ASSERT_FALSE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->ReadValueSeparator();
 
 	// Read integer
 	int64_t integer = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(integer));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	EXPECT_EQ(123456789, integer);
 	ASSERT_FALSE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->ReadValueSeparator();
 
 	// Read floating
 	float number = 0.f;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(number));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(number));
 	EXPECT_EQ(3.14f, number);
 	ASSERT_FALSE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->ReadValueSeparator();
 
 	// Read string
 	std::string_view str;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(str));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(str));
 	EXPECT_EQ("text", str);
 	ASSERT_FALSE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->ReadValueSeparator();
 
 	// Read null value
 	std::nullptr_t nullValue;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(nullValue));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(nullValue));
 
 	// Check for correct handling of the end of array
 	ASSERT_TRUE(this->mJsonReader->IsArrayEnd());
@@ -1337,25 +1356,25 @@ TYPED_TEST(JsonReaderTest, ReadArrayOfArrays)
 	[true]
 ])";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 
 	// Read 1st element - child array
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int64_t integer = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(integer));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	this->mJsonReader->ReadValueSeparator();
 	EXPECT_EQ(1, integer);
 
 	std::string_view str;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(str));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(str));
 	EXPECT_EQ("test", str);
 	this->mJsonReader->CloseArray(true);
 
 	// Read 2nd element - child array
 	this->mJsonReader->ReadValueSeparator();
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	bool boolean = false;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(boolean));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(boolean));
 	EXPECT_TRUE(boolean);
 	this->mJsonReader->CloseArray(true);
 
@@ -1375,29 +1394,29 @@ TYPED_TEST(JsonReaderTest, ReadArrayOfObjects)
 	}
 ])";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	ASSERT_FALSE(this->mJsonReader->IsArrayEnd());
 
 	// Read 1st element - object (empty)
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	ASSERT_TRUE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->CloseObject(true);
 	this->mJsonReader->ReadValueSeparator();
 
 	// Read 2nd element - object with two key/value pairs
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	std::string_view key;
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key1", key);
 	int integer = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(integer));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	EXPECT_EQ(1, integer);
 
 	this->mJsonReader->ReadValueSeparator();
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key2", key);
 	std::string_view value;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ("test", value);
 	this->mJsonReader->CloseObject(true);
 
@@ -1430,7 +1449,7 @@ TYPED_TEST(JsonReaderTest, OpenArrayShouldThrowExceptionWhenMismatchedTypes)
 TYPED_TEST(JsonReaderTest, OpenArrayShouldSkipValueWhenMismatchedTypes)
 {
 	this->PrepareReader(R"({"key": "value"})", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->OpenArray());
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->OpenArray());
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
 
@@ -1438,7 +1457,7 @@ TYPED_TEST(JsonReaderTest, CloseArrayShouldSkipRemainingElements)
 {
 	std::string testJson = R"([true, 123456789, 3.14, "text", null])";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	this->mJsonReader->CloseArray(false);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -1446,7 +1465,7 @@ TYPED_TEST(JsonReaderTest, CloseArrayShouldSkipRemainingElements)
 TYPED_TEST(JsonReaderTest, CloseArrayShouldThrowExceptionWhenMissingCloseBracket)
 {
 	this->PrepareReader("[");
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::CloseArray, this->mJsonReader, false);
 	EXPECT_EQ(1, ex.line);
@@ -1457,7 +1476,7 @@ TYPED_TEST(JsonReaderTest, CloseArrayShouldThrowExceptionWhenMissingCloseBracket
 TYPED_TEST(JsonReaderTest, CloseArrayShouldThrowExceptionWhenRedundantCommaBeforeBracket)
 {
 	this->PrepareReader("[,]");
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::CloseArray, this->mJsonReader, false);
 	EXPECT_EQ(1, ex.line);
@@ -1471,7 +1490,7 @@ TYPED_TEST(JsonReaderTest, CloseArrayShouldThrowExceptionWhenMissingCommaBetween
 	true
 	false
 ])");
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::CloseArray, this->mJsonReader, false);
 	EXPECT_EQ(3, ex.line);
@@ -1482,7 +1501,7 @@ TYPED_TEST(JsonReaderTest, CloseArrayShouldThrowExceptionWhenMissingCommaBetween
 TYPED_TEST(JsonReaderTest, IsArrayEndShouldThrowExceptionWhenMissingCloseBracket)
 {
 	this->PrepareReader("[");
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::IsArrayEnd, this->mJsonReader);
 	EXPECT_EQ(1, ex.line);
@@ -1493,9 +1512,9 @@ TYPED_TEST(JsonReaderTest, IsArrayEndShouldThrowExceptionWhenMissingCloseBracket
 TYPED_TEST(JsonReaderTest, ReadValueSeparatorShouldThrowExceptionWhenMissingComma)
 {
 	this->PrepareReader("[true false]");
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	bool value;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::ReadValueSeparator, this->mJsonReader);
 	EXPECT_EQ(1, ex.line);
@@ -1509,7 +1528,7 @@ TYPED_TEST(JsonReaderTest, ReadValueSeparatorShouldThrowExceptionWhenMissingComm
 TYPED_TEST(JsonReaderTest, ReadObjectWithEmptySize)
 {
 	this->PrepareReader("{}");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	EXPECT_TRUE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->CloseObject(true);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
@@ -1525,7 +1544,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithPrimitives)
 	"key5": null
 })";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 	ASSERT_FALSE(this->mJsonReader->IsEnd());
 
@@ -1534,7 +1553,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithPrimitives)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key1", key);
 	bool boolean = false;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(boolean));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(boolean));
 	EXPECT_TRUE(boolean);
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->ReadValueSeparator();
@@ -1543,7 +1562,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithPrimitives)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key2", key);
 	int64_t integer;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(integer));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	EXPECT_EQ(-123456789, integer);
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->ReadValueSeparator();
@@ -1552,7 +1571,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithPrimitives)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key3", key);
 	float number;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(number));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(number));
 	EXPECT_EQ(3.14f, number);
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->ReadValueSeparator();
@@ -1561,7 +1580,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithPrimitives)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key4", key);
 	std::string_view str;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(str));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(str));
 	EXPECT_EQ("text", str);
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->ReadValueSeparator();
@@ -1570,7 +1589,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithPrimitives)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key5", key);
 	std::nullptr_t nullValue;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(nullValue));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(nullValue));
 
 	// Check for correct handling of the end of object
 	ASSERT_TRUE(this->mJsonReader->IsObjectEnd());
@@ -1586,7 +1605,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithChildArray)
 	"key2": [1, 2]
 })";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 	ASSERT_FALSE(this->mJsonReader->IsEnd());
 
@@ -1595,7 +1614,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithChildArray)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key1", key);
 	bool boolean = false;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(boolean));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(boolean));
 	EXPECT_TRUE(boolean);
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 
@@ -1603,12 +1622,12 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithChildArray)
 	this->mJsonReader->ReadValueSeparator();
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key2", key);
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int integer;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(integer));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	EXPECT_EQ(1, integer);
 	this->mJsonReader->ReadValueSeparator();
-	ASSERT_TRUE(this->mJsonReader->ReadValue(integer));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	EXPECT_EQ(2, integer);
 	this->mJsonReader->CloseArray(false);
 
@@ -1628,21 +1647,21 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithChildObject)
 	"key2": "test"
 })";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 
 	// Read child object
 	std::string_view key;
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key1", key);
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 
 	// Read boolean
 	ASSERT_FALSE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("k1", key);
 	bool boolean;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(boolean));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(boolean));
 	EXPECT_TRUE(boolean);
 	this->mJsonReader->ReadValueSeparator();
 
@@ -1651,7 +1670,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithChildObject)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("k2", key);
 	int integer = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(integer));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	EXPECT_EQ(-1, integer);
 
 	// Check for correct handling of the end of child object
@@ -1664,7 +1683,7 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithChildObject)
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key2", key);
 	std::string_view str;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(str));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(str));
 	EXPECT_EQ("test", str);
 
 	// Check for correct handling of the end of object
@@ -1697,14 +1716,14 @@ TYPED_TEST(JsonReaderTest, OpenObjectShouldThrowExceptionWhenMismatchedTypes)
 TYPED_TEST(JsonReaderTest, OpenObjectShouldSkipValueWhenMismatchedTypes)
 {
 	this->PrepareReader(R"([1,2,3])", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_FALSE(this->mJsonReader->OpenObject());
+	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->OpenObject());
 	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
 
 TYPED_TEST(JsonReaderTest, OpenObjectKeyShouldThrowExceptionWhenInvalidKey)
 {
 	this->PrepareReader(R"({ key: "value"})");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	std::string_view key;
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::ReadKey, this->mJsonReader, key);
@@ -1716,7 +1735,7 @@ TYPED_TEST(JsonReaderTest, OpenObjectKeyShouldThrowExceptionWhenInvalidKey)
 TYPED_TEST(JsonReaderTest, OpenObjectKeyShouldThrowExceptionWhenMissingColon)
 {
 	this->PrepareReader(R"({ "key" "value"})");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	std::string_view key;
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::ReadKey, this->mJsonReader, key);
@@ -1728,7 +1747,7 @@ TYPED_TEST(JsonReaderTest, OpenObjectKeyShouldThrowExceptionWhenMissingColon)
 TYPED_TEST(JsonReaderTest, ReadObjectKeyShouldThrowExceptionWhenIsNotString)
 {
 	this->PrepareReader(R"({ 1: "value"})");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	std::string_view key;
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::ReadKey, this->mJsonReader, key);
@@ -1747,7 +1766,7 @@ TYPED_TEST(JsonReaderTest, CloseObjectShouldSkipRemainingElements)
 	"key5": null
 })";
 	this->PrepareReader(testJson);
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	this->mJsonReader->CloseObject(false);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -1755,7 +1774,7 @@ TYPED_TEST(JsonReaderTest, CloseObjectShouldSkipRemainingElements)
 TYPED_TEST(JsonReaderTest, CloseObjectShouldThrowExceptionWhenMissingCloseBracket)
 {
 	this->PrepareReader("{");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::CloseObject, this->mJsonReader, false);
 	EXPECT_EQ(1, ex.line);
@@ -1766,7 +1785,7 @@ TYPED_TEST(JsonReaderTest, CloseObjectShouldThrowExceptionWhenMissingCloseBracke
 TYPED_TEST(JsonReaderTest, CloseObjectShouldThrowExceptionWhenRedundantCommaBeforeBracket)
 {
 	this->PrepareReader("{,}");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::CloseObject, this->mJsonReader, false);
 	EXPECT_EQ(1, ex.line);
@@ -1780,7 +1799,7 @@ TYPED_TEST(JsonReaderTest, CloseObjectShouldThrowExceptionWhenMissingCommaBetwee
 	"key1": true
 	"key2": -123456789
 })");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::CloseObject, this->mJsonReader, false);
 	EXPECT_EQ(3, ex.line);
@@ -1793,7 +1812,7 @@ TYPED_TEST(JsonReaderTest, CloseObjectShouldThrowExceptionWhenMissingColonBetwee
 	this->PrepareReader(R"({
 	"key1" true
 })");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::CloseObject, this->mJsonReader, false);
 	EXPECT_EQ(2, ex.line);
@@ -1804,7 +1823,7 @@ TYPED_TEST(JsonReaderTest, CloseObjectShouldThrowExceptionWhenMissingColonBetwee
 TYPED_TEST(JsonReaderTest, IsObjectEndShouldThrowExceptionWhenMissingCloseBracket)
 {
 	this->PrepareReader("{");
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>(&BitSerializer::Json::Detail::IJsonReader::IsObjectEnd, this->mJsonReader);
 	EXPECT_EQ(1, ex.line);
@@ -1821,17 +1840,17 @@ TYPED_TEST(JsonReaderTest, GetPosition)
 	this->PrepareReader(testJson);
 
 	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	EXPECT_EQ(1U, this->mJsonReader->GetPosition());
 
 	bool boolean = false;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(boolean));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(boolean));
 	EXPECT_EQ(5U, this->mJsonReader->GetPosition());
 
 	this->mJsonReader->ReadValueSeparator();
 	EXPECT_EQ(6U, this->mJsonReader->GetPosition());
 	int integer;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(integer));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(integer));
 	EXPECT_EQ(11U, this->mJsonReader->GetPosition());
 
 	this->mJsonReader->CloseArray(true);
@@ -1844,17 +1863,17 @@ TYPED_TEST(JsonReaderTest, SetPosition)
 	this->PrepareReader(testJson);
 
 	bool value = false;
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	const size_t startObjectPos = this->mJsonReader->GetPosition();
 
 	std::string_view key;
 	this->mJsonReader->ReadKey(key);
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 
 	// Rewind to start of the object and read key/value again
 	this->mJsonReader->SetPosition(startObjectPos);
 	this->mJsonReader->ReadKey(key);
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 }
 
 TYPED_TEST(JsonReaderTest, SetPositionShouldThrowExceptionWhenInvalidPos)
@@ -1871,15 +1890,15 @@ TYPED_TEST(JsonReaderTest, IsEnd)
 	this->PrepareReader("[true,false]");
 	EXPECT_FALSE(this->mJsonReader->IsEnd());
 
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	EXPECT_FALSE(this->mJsonReader->IsEnd());
 
 	bool value = false;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_FALSE(this->mJsonReader->IsEnd());
 
 	this->mJsonReader->ReadValueSeparator();
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_FALSE(this->mJsonReader->IsEnd());
 
 	this->mJsonReader->CloseArray(true);
@@ -1926,7 +1945,7 @@ TYPED_TEST(JsonReaderTest, ReadTypeOfUnsignedInt)
 TYPED_TEST(JsonReaderTest, ReadTypeOfNumberWithTrailingTerminator)
 {
 	this->PrepareReader("[-123,456]");
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	EXPECT_EQ(BitSerializer::Json::Detail::ValueType::SignedInteger, this->mJsonReader->ReadValueType());
 }
 
@@ -2170,14 +2189,14 @@ TYPED_TEST(JsonReaderTest, SkipElementOfArray)
 	this->PrepareReader(testJson);
 
 	// Skip first element (object)
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	this->mJsonReader->SkipValue();
 	this->mJsonReader->ReadValueSeparator();
 	EXPECT_EQ(6, this->mJsonReader->GetLineNumber());
 
 	// Read second element
 	std::string_view str;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(str));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(str));
 	EXPECT_EQ("test", str);
 	EXPECT_EQ(7, this->mJsonReader->GetLineNumber());
 }
@@ -2259,7 +2278,7 @@ TYPED_TEST(JsonReaderTest, SkipKeyValueInObject)
 	this->PrepareReader(testJson);
 
 	// Skip first key/value (array)
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	std::string_view key;
 	this->mJsonReader->ReadKey(key);
 	this->mJsonReader->SkipValue();
@@ -2269,7 +2288,7 @@ TYPED_TEST(JsonReaderTest, SkipKeyValueInObject)
 	// Read second key/value
 	this->mJsonReader->ReadKey(key);
 	std::string_view str;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(str));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(str));
 	EXPECT_EQ("test", str);
 	EXPECT_EQ(3, this->mJsonReader->GetLineNumber());
 }
@@ -2441,7 +2460,7 @@ TYPED_TEST(JsonReaderTest, ReadValueWithLineComment)
 {
 	this->PrepareReaderWithFeatures("// leading comment\n42", ArchiveType::Jsonc);
 	int32_t value = 0;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -2450,7 +2469,7 @@ TYPED_TEST(JsonReaderTest, ReadValueWithBlockComment)
 {
 	this->PrepareReaderWithFeatures("/* leading\n comment */ -3.14", ArchiveType::Jsonc);
 	double value = 0;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_DOUBLE_EQ(-3.14, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -2460,7 +2479,7 @@ TYPED_TEST(JsonReaderTest, ReadValueWithLongLineComment)
 	const std::string comment(chunkSize * 2, 'x');
 	this->PrepareReaderWithFeatures("//" + comment + "\n42", ArchiveType::Jsonc);
 	int32_t value = 0;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -2470,7 +2489,7 @@ TYPED_TEST(JsonReaderTest, ReadValueWithLongBlockComment)
 	const std::string comment(chunkSize * 2, 'x');
 	this->PrepareReaderWithFeatures("/*" + comment + "*/ 42", ArchiveType::Jsonc);
 	int32_t value = 0;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -2481,7 +2500,7 @@ TYPED_TEST(JsonReaderTest, ReadValueWithBlockCommentClosingAtChunkBoundary)
 	const std::string comment(chunkSize - 3, 'x');
 	this->PrepareReaderWithFeatures("/*" + comment + "*/ 42", ArchiveType::Jsonc);
 	int32_t value = 0;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -2496,7 +2515,7 @@ TYPED_TEST(JsonReaderTest, ReadStringShouldNotTreatCommentMarkersInsideStringAsC
 {
 	this->PrepareReaderWithFeatures(R"("http://example.com/*not a comment*/")", ArchiveType::Jsonc);
 	std::string_view value;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ("http://example.com/*not a comment*/", value);
 }
 
@@ -2509,16 +2528,16 @@ TYPED_TEST(JsonReaderTest, ReadArrayWithCommentsBetweenElements)
 		3 // third
 	])", ArchiveType::Jsonc);
 
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(1, value);
 	EXPECT_FALSE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->ReadValueSeparator();
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(2, value);
 	this->mJsonReader->ReadValueSeparator();
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(3, value);
 	EXPECT_TRUE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->CloseArray(true);
@@ -2531,11 +2550,11 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithCommentsAroundTokens)
 		/* key */ "key" /* colon */ : /* value */ "value"
 	})", ArchiveType::Jsonc);
 
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	std::string_view key, value;
 	this->mJsonReader->ReadKey(key);
 	EXPECT_EQ("key", key);
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ("value", value);
 	EXPECT_TRUE(this->mJsonReader->IsObjectEnd());
 	this->mJsonReader->CloseObject(true);
@@ -2556,7 +2575,7 @@ TYPED_TEST(JsonReaderTest, ReadValueWithTrailingBlockComment)
 {
 	this->PrepareReaderWithFeatures("42 /* trailing comment */", ArchiveType::Jsonc);
 	int32_t value = 0;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 }
 
@@ -2588,7 +2607,7 @@ TYPED_TEST(JsonReaderTest, ReadValueWithBlockCommentContainingAsterisk)
 {
 	this->PrepareReaderWithFeatures("/* one * two */ 42", ArchiveType::Jsonc);
 	int32_t value = 0;
-	EXPECT_TRUE(this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
@@ -2605,9 +2624,9 @@ TYPED_TEST(JsonReaderTest, IsArrayEndShouldRejectCommaAtEndOfInput)
 {
 	this->PrepareReaderWithFeatures("[1,", ArchiveType::Jsonc);
 
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(1, value);
 	EXPECT_FALSE(this->mJsonReader->IsArrayEnd());
 }
@@ -2616,9 +2635,9 @@ TYPED_TEST(JsonReaderTest, IsArrayEndShouldRejectLoneSlashAfterComma)
 {
 	this->PrepareReaderWithFeatures("[1, /x]", ArchiveType::Jsonc);
 
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(1, value);
 	EXPECT_FALSE(this->mJsonReader->IsArrayEnd());
 }
@@ -2635,12 +2654,12 @@ TYPED_TEST(JsonReaderTest, ReadArrayWithTrailingComma)
 {
 	this->PrepareReaderWithFeatures("[1, 2, ]", ArchiveType::Jsonc);
 
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(1, value);
 	this->mJsonReader->ReadValueSeparator();
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(2, value);
 	EXPECT_TRUE(this->mJsonReader->IsArrayEnd()) << "A trailing comma must be treated as the end of the array";
 	this->mJsonReader->CloseArray(true);
@@ -2651,9 +2670,9 @@ TYPED_TEST(JsonReaderTest, CloseArrayShouldSkipTrailingComma)
 {
 	this->PrepareReaderWithFeatures("[1, ]", ArchiveType::Jsonc);
 
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(1, value);
 	this->mJsonReader->CloseArray(true);
 	EXPECT_TRUE(this->mJsonReader->IsEnd());
@@ -2663,15 +2682,15 @@ TYPED_TEST(JsonReaderTest, ReadObjectWithTrailingComma)
 {
 	this->PrepareReaderWithFeatures(R"({ "key1": 1, "key2": 2, })", ArchiveType::Jsonc);
 
-	ASSERT_TRUE(this->mJsonReader->OpenObject());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 	std::string_view key;
 	int32_t value = 0;
 	this->mJsonReader->ReadKey(key);
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(1, value);
 	this->mJsonReader->ReadValueSeparator();
 	this->mJsonReader->ReadKey(key);
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(2, value);
 	EXPECT_TRUE(this->mJsonReader->IsObjectEnd()) << "A trailing comma must be treated as the end of the object";
 	this->mJsonReader->CloseObject(true);
@@ -2689,11 +2708,11 @@ TYPED_TEST(JsonReaderTest, StrictJsonShouldRejectTrailingComma)
 {
 	this->PrepareReaderWithFeatures("[1, 2, ]", ArchiveType::Json);
 
-	ASSERT_TRUE(this->mJsonReader->OpenArray());
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	this->mJsonReader->ReadValueSeparator();
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_FALSE(this->mJsonReader->IsArrayEnd());
 	this->mJsonReader->ReadValueSeparator();
 	EXPECT_THROW(this->mJsonReader->ReadValue(value), BitSerializer::SerializationException);
@@ -2716,7 +2735,7 @@ TYPED_TEST(JsonReaderTest, VerifyEndShouldAllowTrailingWhitespace)
 {
 	this->PrepareReader("42 \n\t ");
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_NO_THROW(this->mJsonReader->VerifyEnd());
 }
 
@@ -2724,7 +2743,7 @@ TYPED_TEST(JsonReaderTest, VerifyEndShouldThrowExceptionOnTrailingGarbage)
 {
 	this->PrepareReader("42 1");
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>([this] {
 		this->mJsonReader->VerifyEnd();
@@ -2738,7 +2757,7 @@ TYPED_TEST(JsonReaderTest, VerifyEndShouldAllowTrailingCommentsForJsonc)
 {
 	this->PrepareReaderWithFeatures("42 /* block */ // line", ArchiveType::Jsonc);
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 	EXPECT_NO_THROW(this->mJsonReader->VerifyEnd());
 }
 
@@ -2746,7 +2765,7 @@ TYPED_TEST(JsonReaderTest, VerifyEndShouldRejectTrailingCommentForStrictJson)
 {
 	this->PrepareReaderWithFeatures("42 /* block */", ArchiveType::Json);
 	int32_t value = 0;
-	ASSERT_TRUE(this->mJsonReader->ReadValue(value));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
 
 	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>([this] {
 		this->mJsonReader->VerifyEnd();

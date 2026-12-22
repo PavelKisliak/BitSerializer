@@ -478,7 +478,7 @@ namespace BitSerializer::Json::Detail
 
 	template <ArchiveType TFormat>
 	template <typename T>
-	bool JsonStreamReader<TFormat>::ReadNumberImpl(T& outValue)
+	SerializationResult JsonStreamReader<TFormat>::ReadNumberImpl(T& outValue)
 	{
 		const char firstChar = SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber);
 		if (!firstChar)
@@ -517,8 +517,7 @@ namespace BitSerializer::Json::Detail
 			// A leading '+' is still treated as a malformed number (JSON does not allow it).
 			if (!IsJsonDigit(firstChar) && firstChar != '-' && firstChar != '+')
 			{
-				HandleMismatchedTypesPolicyStream();
-				return false;
+				return HandleMismatchedTypesPolicyStream();
 			}
 
 			JsonNumberInfo numberInfo;
@@ -534,7 +533,7 @@ namespace BitSerializer::Json::Detail
 					throw SerializationException(SerializationErrorCode::Overflow, "The target field range is insufficient for the value being loaded");
 				}
 				mEncodedStreamReader.SkipChars(numberInfo.length);
-				return false;
+				return SerializationResult::Skipped;
 			}
 
 			// Copy to temporary buffer for prepare null-terminated c-string
@@ -556,7 +555,7 @@ namespace BitSerializer::Json::Detail
 					throw SerializationException(SerializationErrorCode::Overflow, "The target field range is insufficient for the value being loaded");
 				}
 				mEncodedStreamReader.SkipChars(numberInfo.length);
-				return false;
+				return SerializationResult::Skipped;
 			}
 			if (endPos != normalized.data + normalized.size)
 			{
@@ -564,7 +563,7 @@ namespace BitSerializer::Json::Detail
 			}
 			mEncodedStreamReader.SkipChars(numberInfo.length);
 			outValue = result;
-			return true;
+			return SerializationResult::Value;
 		}
 		else
 #endif
@@ -619,8 +618,7 @@ namespace BitSerializer::Json::Detail
 							{
 								throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + numberInfo.errorOffset);
 							}
-							HandleMismatchedTypesPolicyStream();
-							return false;
+							return HandleMismatchedTypesPolicyStream();
 						}
 					}
 				}
@@ -641,15 +639,14 @@ namespace BitSerializer::Json::Detail
 
 				outValue = parsedNumber;
 				mEncodedStreamReader.SkipChars(length);
-				return true;
+				return SerializationResult::Value;
 			}
 
 			// Any non-numeric value is a type mismatch, not a malformed number.
 			// A leading '+' is still treated as a malformed number (JSON does not allow it).
 			if (!IsJsonDigit(firstChar) && firstChar != '-' && firstChar != '+')
 			{
-				HandleMismatchedTypesPolicyStream();
-				return false;
+				return HandleMismatchedTypesPolicyStream();
 			}
 
 			// Overflow, or a value that cannot be converted (e.g. a negative value into an unsigned
@@ -667,12 +664,11 @@ namespace BitSerializer::Json::Detail
 					throw SerializationException(SerializationErrorCode::Overflow, "The target field range is insufficient for the value being loaded");
 				}
 				mEncodedStreamReader.SkipChars(numberInfo.length);
-				return false;
+				return SerializationResult::Skipped;
 			}
 
 			// A valid JSON number that cannot be represented by the target type is a type mismatch.
-			HandleMismatchedTypesPolicyStream();
-			return false;
+			return HandleMismatchedTypesPolicyStream();
 		}
 	}
 
@@ -866,18 +862,17 @@ namespace BitSerializer::Json::Detail
 	}
 
 	template <ArchiveType TFormat>
-	void JsonStreamReader<TFormat>::HandleMismatchedTypesPolicyStream()
+	SerializationResult JsonStreamReader<TFormat>::HandleMismatchedTypesPolicyStream()
 	{
-		if (mSerializationOptions.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
+		const ValueType actualValueType = ReadValueTypeImpl();
+		// Null value is excluded from MismatchedTypesPolicy processing
+		if (actualValueType != ValueType::Null && mSerializationOptions.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
 		{
-			const ValueType actualValueType = ReadValueTypeImpl();
-			if (actualValueType != ValueType::Null)
-			{
-				throw SerializationException(SerializationErrorCode::MismatchedTypes,
-					"The type of target field does not match the value being loaded");
-			}
+			throw SerializationException(SerializationErrorCode::MismatchedTypes,
+				"The type of target field does not match the value being loaded");
 		}
 		SkipValueImpl();
+		return actualValueType == ValueType::Null ? SerializationResult::Null : SerializationResult::Skipped;
 	}
 
 	//------------------------------------------------------------------------------
@@ -905,7 +900,7 @@ namespace BitSerializer::Json::Detail
 	}
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(std::nullptr_t&)
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(std::nullptr_t&)
 	{
 		if (const char ch = SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber); ch)
 		{
@@ -913,16 +908,15 @@ namespace BitSerializer::Json::Detail
 			if (ch == 'n' && EqualAt(data, 0, "null"))
 			{
 				mEncodedStreamReader.SkipChars(4);
-				return true;
+				return SerializationResult::Value;
 			}
-			HandleMismatchedTypesPolicyStream();
-			return false;
+			return HandleMismatchedTypesPolicyStream();
 		}
 		throw ParsingException("No more values to read", mLineNumber, mEncodedStreamReader.GetPosition());
 	}
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(bool& value)
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(bool& value)
 	{
 		if (const char ch = SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber); ch)
 		{
@@ -936,7 +930,7 @@ namespace BitSerializer::Json::Detail
 				{
 					value = true;
 					mEncodedStreamReader.SkipChars(4);
-					return true;
+					return SerializationResult::Value;
 				}
 				break;
 			}
@@ -948,7 +942,7 @@ namespace BitSerializer::Json::Detail
 				{
 					value = false;
 					mEncodedStreamReader.SkipChars(5);
-					return true;
+					return SerializationResult::Value;
 				}
 				break;
 			}
@@ -961,7 +955,7 @@ namespace BitSerializer::Json::Detail
 				{
 					value = true;
 					mEncodedStreamReader.SkipChars(1);
-					return true;
+					return SerializationResult::Value;
 				}
 				break;
 			}
@@ -972,7 +966,7 @@ namespace BitSerializer::Json::Detail
 				{
 					value = false;
 					mEncodedStreamReader.SkipChars(1);
-					return true;
+					return SerializationResult::Value;
 				}
 				break;
 			}
@@ -980,67 +974,64 @@ namespace BitSerializer::Json::Detail
 				break;
 			}
 
-			HandleMismatchedTypesPolicyStream();
-			return false;
+			return HandleMismatchedTypesPolicyStream();
 		}
 		throw ParsingException("No more values to read", mLineNumber, mEncodedStreamReader.GetPosition());
 	}
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(uint8_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(uint8_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(uint16_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(uint16_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(uint32_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(uint32_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(uint64_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(uint64_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(char& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(char& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(int8_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(int8_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(int16_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(int16_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(int32_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(int32_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(int64_t& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(int64_t& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(float& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(float& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(double& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(double& value) { return ReadNumberImpl(value); }
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(long double& value) { return ReadNumberImpl(value); }
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(long double& value) { return ReadNumberImpl(value); }
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(std::string_view& value)
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(std::string_view& value)
 	{
 		const size_t savedPos = GetPosition();
 		if (ReadStringImpl(mValueBuffer))
 		{
 			value = std::string_view(mValueBuffer);
-			return true;
+			return SerializationResult::Value;
 		}
 
 		SetPosition(savedPos);
-		HandleMismatchedTypesPolicyStream();
-		return false;
+		return HandleMismatchedTypesPolicyStream();
 	}
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadValue(std::string& value)
+	SerializationResult JsonStreamReader<TFormat>::ReadValue(std::string& value)
 	{
 		const size_t savedPos = GetPosition();
 		if (ReadStringImpl(value)) {
-			return true;
+			return SerializationResult::Value;
 		}
 
 		SetPosition(savedPos);
-		HandleMismatchedTypesPolicyStream();
-		return false;
+		return HandleMismatchedTypesPolicyStream();
 	}
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::ReadRawValue(std::string& value)
+	SerializationResult JsonStreamReader<TFormat>::ReadRawValue(std::string& value)
 	{
 		SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber);
 		const size_t startPos = GetPosition();
@@ -1053,7 +1044,7 @@ namespace BitSerializer::Json::Detail
 		const std::string_view view = mEncodedStreamReader.PeekChars(len);
 		value.assign(view.substr(0, len));
 		mEncodedStreamReader.SkipChars(len);
-		return !value.empty();
+		return !value.empty() ? SerializationResult::Value : SerializationResult::Skipped;
 	}
 
 	template <ArchiveType TFormat>
@@ -1077,19 +1068,18 @@ namespace BitSerializer::Json::Detail
 	}
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::OpenArray()
+	SerializationResult JsonStreamReader<TFormat>::OpenArray()
 	{
 		const char ch = SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber);
 		if (ch == '[')
 		{
 			mEncodedStreamReader.SkipChars(1);
-			return true;
+			return SerializationResult::Value;
 		}
 
 		if (ch)
 		{
-			HandleMismatchedTypesPolicyStream();
-			return false;
+			return HandleMismatchedTypesPolicyStream();
 		}
 		throw ParsingException("No more values to read", mLineNumber, GetPosition());
 	}
@@ -1165,19 +1155,18 @@ namespace BitSerializer::Json::Detail
 	}
 
 	template <ArchiveType TFormat>
-	bool JsonStreamReader<TFormat>::OpenObject()
+	SerializationResult JsonStreamReader<TFormat>::OpenObject()
 	{
 		const char ch = SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber);
 		if (ch == '{')
 		{
 			mEncodedStreamReader.SkipChars(1);
-			return true;
+			return SerializationResult::Value;
 		}
 
 		if (ch)
 		{
-			HandleMismatchedTypesPolicyStream();
-			return false;
+			return HandleMismatchedTypesPolicyStream();
 		}
 		throw ParsingException("No more values to read", mLineNumber, GetPosition());
 	}

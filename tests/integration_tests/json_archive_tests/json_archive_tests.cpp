@@ -601,6 +601,32 @@ TEST(JsonArchive, ShouldLoadObjectWithMissingRawPayloadKey)
 	EXPECT_TRUE(actual.Payload.Get().empty());
 }
 
+TEST(JsonArchive, ShouldReturnRawPayloadStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	{
+		JsonArchive::input_archive_type archive(R"({"payload": null})", context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		JsonArchive::raw_type payload;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("payload", payload));
+		EXPECT_EQ("null", payload.Get());
+		EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", payload));
+	}
+	{
+		JsonArchive::input_archive_type archive("null", context);
+		JsonArchive::raw_type payload;
+		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(payload));
+		EXPECT_EQ("null", payload.Get());
+	}
+}
+
 //-----------------------------------------------------------------------------
 // Test paths in archive
 //-----------------------------------------------------------------------------
@@ -1183,17 +1209,18 @@ namespace CustomNullableJsonTest
 	};
 
 	template <class TArchive, class TKey>
-	static bool Serialize(TArchive& archive, TKey&& key, TestNullableString& value)
+	static BitSerializer::SerializationResult Serialize(TArchive& archive, TKey&& key, TestNullableString& value)
 	{
 		if constexpr (TArchive::IsLoading())
 		{
 			std::string temp;
-			if (BitSerializer::Serialize(archive, std::forward<TKey>(key), temp)) {
+			const auto result = BitSerializer::Serialize(archive, std::forward<TKey>(key), temp);
+			if (result == BitSerializer::SerializationResult::Value) {
 				value.value = std::move(temp);
-				return true;
+				return result;
 			}
 			value.value.reset();
-			return false;
+			return result;
 		}
 		else
 		{
@@ -1272,6 +1299,177 @@ TEST(JsonArchive, ValidateNullableFields)
 TEST(JsonArchive, ShouldNotOmitNullableArrayElements)
 {
 	TestOptionalArrayElementsAreNotNullOmitted<JsonArchive>();
+}
+
+//-----------------------------------------------------------------------------
+// Tests of serialization statuses
+//-----------------------------------------------------------------------------
+TEST(JsonArchive, ShouldReturnSerializationStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string json = R"({"a": null, "nullField": null, "b": "next", "c": 5, "arr": [1, 2], "d": "tail"})";
+	const auto run = [](auto& input)
+	{
+		BitSerializer::SerializationOptions options;
+		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(input, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		std::optional<std::string> optionalString = "old";
+		EXPECT_EQ(SerializationResult::Null, BitSerializer::Serialize(scope, "a", optionalString));
+		EXPECT_FALSE(optionalString.has_value());
+
+		std::string stringValue = "old";
+		EXPECT_EQ(SerializationResult::Null, scope.SerializeValue("a", stringValue));
+		EXPECT_EQ("old", stringValue);
+
+		std::nullptr_t nullValue = nullptr;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("nullField", nullValue));
+		EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", nullValue));
+
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("b", stringValue));
+		EXPECT_EQ("next", stringValue);
+
+		int intValue = 0;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("c", intValue));
+		EXPECT_EQ(5, intValue);
+
+		int skippedValue = 7;
+		EXPECT_EQ(SerializationResult::Skipped, scope.SerializeValue("arr", skippedValue));
+		EXPECT_EQ(7, skippedValue);
+
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("d", stringValue));
+		EXPECT_EQ("tail", stringValue);
+	};
+
+	run(json);
+	std::istringstream stream(json);
+	run(stream);
+}
+
+TEST(JsonArchive, ShouldReturnStatusFromNestedScopeOpen)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string json = R"({"nullField": null, "number": 5, "object": {"x": 1}, "array": [1]})";
+	const auto run = [](auto& input)
+	{
+		BitSerializer::SerializationOptions options;
+		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(input, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		auto missingScope = scope.OpenObjectScope("missing", 0);
+		EXPECT_FALSE(missingScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Absent, missingScope.GetResult());
+
+		auto nullScope = scope.OpenObjectScope("nullField", 0);
+		EXPECT_FALSE(nullScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, nullScope.GetResult());
+
+		auto mismatchScope = scope.OpenObjectScope("number", 0);
+		EXPECT_FALSE(mismatchScope.IsOpened());
+		EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+
+		{
+			auto objectScope = scope.OpenObjectScope("object", 0);
+			EXPECT_TRUE(objectScope.IsOpened());
+			EXPECT_EQ(SerializationResult::Value, objectScope.GetResult());
+		}
+		{
+			auto arrayScope = scope.OpenArrayScope("array", 0);
+			EXPECT_TRUE(arrayScope.IsOpened());
+			EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+		}
+	};
+
+	run(json);
+	std::istringstream stream(json);
+	run(stream);
+}
+
+TEST(JsonArchive, ShouldReturnRootStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const auto run = [](auto& input, SerializationResult expected)
+	{
+		BitSerializer::SerializationOptions options;
+		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(input, context);
+		std::string value = "old";
+		EXPECT_EQ(expected, archive.SerializeValue(value));
+	};
+
+	const std::string nullJson = "null";
+	run(nullJson, SerializationResult::Null);
+
+	std::istringstream nullStream(nullJson);
+	run(nullStream, SerializationResult::Null);
+
+	const std::string numberJson = "5";
+	run(numberJson, SerializationResult::Skipped);
+
+	const std::string stringJson = R"("value")";
+	run(stringJson, SerializationResult::Value);
+
+	{
+		BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(nullJson, context);
+		std::nullptr_t value = nullptr;
+		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(value));
+	}
+	{
+		BitSerializer::SerializationOptions options;
+		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(nullJson, context);
+		auto scope = archive.OpenObjectScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
+	}
+	{
+		BitSerializer::SerializationOptions options;
+		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(nullJson, context);
+		auto scope = archive.OpenArrayScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
+	}
+}
+
+TEST(JsonArchive, ShouldReturnSaveStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	std::string output;
+	BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	JsonArchive::output_archive_type archive(output, context);
+	{
+		auto objectScope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, objectScope.GetResult());
+		int intValue = 5;
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("i", intValue));
+		std::string_view stringValue = "text";
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("s", stringValue));
+		{
+			auto arrayScope = objectScope.OpenArrayScope("arr", 0);
+			ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+			int element = 1;
+			EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(element));
+		}
+	}
+	archive.Finalize();
+	EXPECT_FALSE(output.empty());
 }
 
 //-----------------------------------------------------------------------------

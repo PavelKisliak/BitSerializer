@@ -2,6 +2,8 @@
 * Copyright (C) 2018-2026 by Pavel Kisliak                                     *
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
+#include <istream>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -9,6 +11,7 @@
 #include <vector>
 #include "gtest/gtest.h"
 #include "bitserializer/json_archive.h"
+#include "bitserializer/types/std/optional.h"
 
 namespace
 {
@@ -27,7 +30,7 @@ namespace
 		{
 			const std::string currentKey(key);
 			int value = 0;
-			EXPECT_TRUE(objectScope.SerializeValue(currentKey, value));
+			EXPECT_EQ(BitSerializer::SerializationResult::Value, objectScope.SerializeValue(currentKey, value));
 			actual.emplace_back(currentKey, value);
 		}));
 		EXPECT_EQ(expected, actual);
@@ -87,7 +90,7 @@ namespace
 
 		const std::string firstKey = "a";
 		int firstValue = 0;
-		ASSERT_TRUE(objectScope.SerializeValue(firstKey, firstValue));
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, objectScope.SerializeValue(firstKey, firstValue));
 		EXPECT_EQ(1, firstValue);
 
 		std::vector<std::string> actualKeys;
@@ -108,8 +111,8 @@ namespace
 		ASSERT_TRUE(objectScope.IsOpened());
 
 		int actualValue = 0;
-		const bool actualFound = objectScope.SerializeValue(key, actualValue);
-		EXPECT_EQ(expectedFound, actualFound);
+		const auto actualResult = objectScope.SerializeValue(key, actualValue);
+		EXPECT_EQ(expectedFound ? BitSerializer::SerializationResult::Value : BitSerializer::SerializationResult::Absent, actualResult);
 		if (expectedFound)
 		{
 			EXPECT_EQ(expectedValue, actualValue);
@@ -234,7 +237,7 @@ TEST(JsonReadObjectScope, ShouldIncludeEmptyKeyInPath)
 		const std::string currentKey(key);
 		actualPaths.push_back(objectScope.GetPath());
 		int value = 0;
-		EXPECT_TRUE(objectScope.SerializeValue(currentKey, value));
+		EXPECT_EQ(BitSerializer::SerializationResult::Value, objectScope.SerializeValue(currentKey, value));
 		actualValues.push_back(value);
 		pathsAfterReading.push_back(objectScope.GetPath());
 	}));
@@ -270,7 +273,7 @@ TEST(JsonReadObjectScope, ShouldIncludeEmptyKeyInNestedPath)
 			const std::string currentKey(key);
 			actualPaths.push_back(outerScope.GetPath());
 			int value = 0;
-			EXPECT_TRUE(outerScope.SerializeValue(currentKey, value));
+			EXPECT_EQ(BitSerializer::SerializationResult::Value, outerScope.SerializeValue(currentKey, value));
 			actualValues.push_back(value);
 			pathsAfterReading.push_back(outerScope.GetPath());
 		}));

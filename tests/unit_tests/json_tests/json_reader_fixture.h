@@ -72,7 +72,7 @@ public:
 
 	void AssertReadKeyValue(std::string_view expectedKey, std::string_view expectedValue)
 	{
-		ASSERT_TRUE(mJsonReader->OpenObject());
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, mJsonReader->OpenObject());
 		std::string_view key, value;
 		mJsonReader->ReadKey(key);
 		EXPECT_EQ(expectedKey, key);

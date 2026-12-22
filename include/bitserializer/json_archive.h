@@ -214,40 +214,39 @@ public:
 	virtual void ReadKey(std::string_view& key) = 0;
 
 	template <typename T>
-	bool ReadValue(T& value)
+	SerializationResult ReadValue(T& value)
 	{
 		static_assert(!std::is_same_v<compatible_fixed_t<T>, void>);
 		compatible_fixed_t<T> temp;
-		if (ReadValue(temp))
-		{
+		const auto result = ReadValue(temp);
+		if (result == SerializationResult::Value) {
 			value = static_cast<T>(temp);
-			return true;
 		}
-		return false;
+		return result;
 	}
 
-	virtual bool ReadValue(std::nullptr_t&) = 0;
-	virtual bool ReadValue(bool& value) = 0;
+	virtual SerializationResult ReadValue(std::nullptr_t&) = 0;
+	virtual SerializationResult ReadValue(bool& value) = 0;
 
-	virtual bool ReadValue(uint8_t& value) = 0;
-	virtual bool ReadValue(uint16_t& value) = 0;
-	virtual bool ReadValue(uint32_t& value) = 0;
-	virtual bool ReadValue(uint64_t& value) = 0;
+	virtual SerializationResult ReadValue(uint8_t& value) = 0;
+	virtual SerializationResult ReadValue(uint16_t& value) = 0;
+	virtual SerializationResult ReadValue(uint32_t& value) = 0;
+	virtual SerializationResult ReadValue(uint64_t& value) = 0;
 
-	virtual bool ReadValue(char& value) = 0;
-	virtual bool ReadValue(int8_t& value) = 0;
-	virtual bool ReadValue(int16_t& value) = 0;
-	virtual bool ReadValue(int32_t& value) = 0;
-	virtual bool ReadValue(int64_t& value) = 0;
+	virtual SerializationResult ReadValue(char& value) = 0;
+	virtual SerializationResult ReadValue(int8_t& value) = 0;
+	virtual SerializationResult ReadValue(int16_t& value) = 0;
+	virtual SerializationResult ReadValue(int32_t& value) = 0;
+	virtual SerializationResult ReadValue(int64_t& value) = 0;
 
-	virtual bool ReadValue(float& value) = 0;
-	virtual bool ReadValue(double& value) = 0;
-	virtual bool ReadValue(long double& value) = 0;
+	virtual SerializationResult ReadValue(float& value) = 0;
+	virtual SerializationResult ReadValue(double& value) = 0;
+	virtual SerializationResult ReadValue(long double& value) = 0;
 
-	virtual bool ReadValue(std::string_view& value) = 0;
-	virtual bool ReadValue(std::string& value) = 0;
+	virtual SerializationResult ReadValue(std::string_view& value) = 0;
+	virtual SerializationResult ReadValue(std::string& value) = 0;
 
-	virtual bool ReadRawValue(std::string& value) = 0;
+	virtual SerializationResult ReadRawValue(std::string& value) = 0;
 
 	[[nodiscard]] virtual ValueType ReadValueType() = 0;
 
@@ -255,11 +254,11 @@ public:
 
 	virtual void SkipValue() = 0;
 
-	virtual bool OpenArray() = 0;
+	virtual SerializationResult OpenArray() = 0;
 	virtual bool IsArrayEnd() = 0;
 	virtual void CloseArray(bool expectedComma) = 0;
 
-	virtual bool OpenObject() = 0;
+	virtual SerializationResult OpenObject() = 0;
 	virtual bool IsObjectEnd() = 0;
 	virtual void CloseObject(bool expectedComma) = 0;
 };
@@ -290,7 +289,7 @@ public:
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonArchiveTraits<TFormat>::string_view_type>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		if (mIndex)
 		{
@@ -298,11 +297,11 @@ public:
 		}
 		mJsonWriter->WriteValue(value);
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 	template <ArchiveType FRaw>
-	bool SerializeValue(RawPayload<std::string, FRaw>& value)
+	SerializationResult SerializeValue(RawPayload<std::string, FRaw>& value)
 	{
 		static_assert(IsRawPayloadCompatible(FRaw, TFormat),
 			"BitSerializer. A raw JSONC payload cannot be embedded into a strict JSON document (it may contain comments).");
@@ -313,7 +312,7 @@ public:
 		}
 		mJsonWriter->WriteRawValue(value.Get());
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 	[[nodiscard]] JsonWriteArrayScope<TFormat> OpenArrayScope(size_t)
@@ -362,7 +361,7 @@ public:
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonArchiveTraits<TFormat>::string_view_type>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if (mIndex)
 		{
@@ -371,11 +370,11 @@ public:
 		WriteFieldKey(std::forward<TKey>(key));
 		mJsonWriter->WriteValue(value);
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 	template <typename TKey, ArchiveType FRaw>
-	bool SerializeValue(TKey&& key, RawPayload<std::string, FRaw>& value)
+	SerializationResult SerializeValue(TKey&& key, RawPayload<std::string, FRaw>& value)
 	{
 		static_assert(IsRawPayloadCompatible(FRaw, TFormat),
 			"BitSerializer. A raw JSONC payload cannot be embedded into a strict JSON document (it may contain comments).");
@@ -387,7 +386,7 @@ public:
 		WriteFieldKey(std::forward<TKey>(key));
 		mJsonWriter->WriteRawValue(value.Get());
 		++mIndex;
-		return true;
+		return SerializationResult::Value;
 	}
 
 	template <typename TKey>
@@ -503,20 +502,20 @@ public:
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonArchiveTraits<TFormat>::string_view_type>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		mJsonWriter->WriteValue(value);
-		return true;
+		return SerializationResult::Value;
 	}
 
 	template <ArchiveType FRaw>
-	bool SerializeValue(RawPayload<std::string, FRaw>& value)
+	SerializationResult SerializeValue(RawPayload<std::string, FRaw>& value)
 	{
 		static_assert(IsRawPayloadCompatible(FRaw, TFormat),
 			"BitSerializer. A raw JSONC payload cannot be embedded into a strict JSON document (it may contain comments).");
 
 		mJsonWriter->WriteRawValue(value.Get());
-		return true;
+		return SerializationResult::Value;
 	}
 
 	[[nodiscard]] JsonWriteArrayScope<TFormat> OpenArrayScope(size_t) const
@@ -592,9 +591,10 @@ public:
 		, mJsonReader(jsonReader)
 	{ }
 
-	JsonReadArrayScope(ScopeUnopened, SerializationContext& serializationContext) noexcept
+	template <SerializationResult TResult>
+	JsonReadArrayScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
 		: JsonReadScopeBase(nullptr)
-		, ArchiveScope<SerializeMode::Load>(serializationContext, ScopeUnopened{})
+		, ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mJsonReader(nullptr)
 	{ }
 
@@ -628,34 +628,34 @@ public:
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, string_view_type>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		if (mIndex)
 		{
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const bool result = mJsonReader->ReadValue(value);
+		const auto result = mJsonReader->ReadValue(value);
 		// The array slot is consumed even when the value is skipped by the policy,
 		// so the next value still has to read its separator.
 		++mIndex;
 		return result;
 	}
 
-	bool SerializeValue(std::string& value)
+	SerializationResult SerializeValue(std::string& value)
 	{
 		if (mIndex)
 		{
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const bool result = mJsonReader->ReadValue(value);
+		const auto result = mJsonReader->ReadValue(value);
 		++mIndex;
 		return result;
 	}
 
 	template <ArchiveType FRaw>
-	bool SerializeValue(RawPayload<std::string, FRaw>& value)
+	SerializationResult SerializeValue(RawPayload<std::string, FRaw>& value)
 	{
 		static_assert(IsRawPayloadCompatible(TFormat, FRaw),
 			"BitSerializer. A raw payload of the requested format cannot be loaded from the source format.");
@@ -664,7 +664,7 @@ public:
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const bool result = mJsonReader->ReadRawValue(value.Get());
+		const auto result = mJsonReader->ReadRawValue(value.Get());
 		// The array slot is consumed even when the value is skipped by the policy.
 		++mIndex;
 		return result;
@@ -693,13 +693,16 @@ public:
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const bool opened = mJsonReader->OpenArray();
+		const auto result = mJsonReader->OpenArray();
 		// The array slot is consumed in both cases (on mismatch the value was skipped by the policy).
 		++mIndex;
-		if (opened) {
+		if (result == SerializationResult::Value) {
 			return {mJsonReader, GetContext(), this};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (result == SerializationResult::Null) {
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 	[[nodiscard]] JsonReadObjectScope<TFormat> OpenObjectScope(size_t)
@@ -709,13 +712,16 @@ public:
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const bool opened = mJsonReader->OpenObject();
+		const auto result = mJsonReader->OpenObject();
 		// The array slot is consumed in both cases (on mismatch the value was skipped by the policy).
 		++mIndex;
-		if (opened) {
+		if (result == SerializationResult::Value) {
 			return {mJsonReader, GetContext(), this};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (result == SerializationResult::Null) {
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 private:
@@ -737,9 +743,10 @@ public:
 		, mStartPos(jsonReader->GetPosition())
 	{ }
 
-	JsonReadObjectScope(ScopeUnopened, SerializationContext& serializationContext) noexcept
+	template <SerializationResult TResult>
+	JsonReadObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
 		: JsonReadScopeBase(nullptr)
-		, ArchiveScope<SerializeMode::Load>(serializationContext, ScopeUnopened{})
+		, ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mJsonReader(nullptr)
 		, mStartPos(0)
 	{ }
@@ -816,7 +823,7 @@ public:
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, string_view_type>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if (FindValueByKey(std::forward<TKey>(key)))
 		{
@@ -825,11 +832,11 @@ public:
 			mHasCurrentKey = false;
 			return mJsonReader->ReadValue(value);
 		}
-		return false;
+		return SerializationResult::Absent;
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, std::string& value)
+	SerializationResult SerializeValue(TKey&& key, std::string& value)
 	{
 		if (FindValueByKey(std::forward<TKey>(key)))
 		{
@@ -838,11 +845,11 @@ public:
 			mHasCurrentKey = false;
 			return mJsonReader->ReadValue(value);
 		}
-		return false;
+		return SerializationResult::Absent;
 	}
 
 	template <typename TKey, ArchiveType FRaw>
-	bool SerializeValue(TKey&& key, RawPayload<std::string, FRaw>& value)
+	SerializationResult SerializeValue(TKey&& key, RawPayload<std::string, FRaw>& value)
 	{
 		static_assert(IsRawPayloadCompatible(TFormat, FRaw),
 			"BitSerializer. A raw payload of the requested format cannot be loaded from the source format.");
@@ -854,7 +861,7 @@ public:
 			mHasCurrentKey = false;
 			return mJsonReader->ReadRawValue(value.Get());
 		}
-		return false;
+		return SerializationResult::Absent;
 	}
 
 	template <typename TKey>
@@ -862,13 +869,17 @@ public:
 	{
 		if (FindValueByKey(std::forward<TKey>(key)))
 		{
-			if (mJsonReader->OpenArray())
-			{
+			const auto result = mJsonReader->OpenArray();
+			if (result == SerializationResult::Value) {
 				return {mJsonReader, GetContext(), this};
 			}
 			OnFinishChildScope();
+			if (result == SerializationResult::Null) {
+				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+			}
+			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
 
 	template <typename TKey>
@@ -876,13 +887,17 @@ public:
 	{
 		if (FindValueByKey(std::forward<TKey>(key)))
 		{
-			if (mJsonReader->OpenObject())
-			{
+			const auto result = mJsonReader->OpenObject();
+			if (result == SerializationResult::Value) {
 				return {mJsonReader, GetContext(), this};
 			}
 			OnFinishChildScope();
+			if (result == SerializationResult::Null) {
+				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+			}
+			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
 
 	void OnFinishChildScope() override
@@ -999,18 +1014,18 @@ public:
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonArchiveTraits<TFormat>::string_view_type>, int> = 0>
-	bool SerializeValue(T& value) const
+	SerializationResult SerializeValue(T& value) const
 	{
 		return mJsonReader->ReadValue(value);
 	}
 
-	bool SerializeValue(std::string& value) const
+	SerializationResult SerializeValue(std::string& value) const
 	{
 		return mJsonReader->ReadValue(value);
 	}
 
 	template <ArchiveType FRaw>
-	bool SerializeValue(RawPayload<std::string, FRaw>& value) const
+	SerializationResult SerializeValue(RawPayload<std::string, FRaw>& value) const
 	{
 		static_assert(IsRawPayloadCompatible(TFormat, FRaw),
 			"BitSerializer. A raw payload of the requested format cannot be loaded from the source format.");
@@ -1020,18 +1035,26 @@ public:
 
 	[[nodiscard]] JsonReadArrayScope<TFormat> OpenArrayScope(size_t) const
 	{
-		if (mJsonReader->OpenArray()) {
+		const auto result = mJsonReader->OpenArray();
+		if (result == SerializationResult::Value) {
 			return {mJsonReader, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (result == SerializationResult::Null) {
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 	[[nodiscard]] JsonReadObjectScope<TFormat> OpenObjectScope(size_t) const
 	{
-		if (mJsonReader->OpenObject()) {
+		const auto result = mJsonReader->OpenObject();
+		if (result == SerializationResult::Value) {
 			return {mJsonReader, GetContext()};
 		}
-		return {ScopeUnopened{}, GetContext()};
+		if (result == SerializationResult::Null) {
+			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
+		}
+		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
 	}
 
 	void Finalize() { mJsonReader->VerifyEnd(); }

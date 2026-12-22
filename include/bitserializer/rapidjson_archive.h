@@ -97,11 +97,11 @@ protected:
 	RapidJsonScopeBase& operator=(RapidJsonScopeBase&&) noexcept = default;
 
 	template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
-	bool LoadValue(const RapidJsonNode& jsonValue, T& value, const SerializationOptions& serializationOptions)
+	SerializationResult LoadValue(const RapidJsonNode& jsonValue, T& value, const SerializationOptions& serializationOptions)
 	{
 		// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
 		if (jsonValue.IsNull()) {
-			return std::is_null_pointer_v<T>;
+			return std::is_null_pointer_v<T> ? SerializationResult::Value : SerializationResult::Null;
 		}
 
 		using BitSerializer::Detail::ConvertByPolicy;
@@ -129,24 +129,24 @@ protected:
 		}
 
 		HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-		return false;
+		return SerializationResult::Skipped;
 	}
 
-	bool LoadValue(const RapidJsonNode& jsonValue, string_view_type& value, const SerializationOptions& serializationOptions)
+	SerializationResult LoadValue(const RapidJsonNode& jsonValue, string_view_type& value, const SerializationOptions& serializationOptions)
 	{
 		// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
 		if (jsonValue.IsNull()) {
-			return false;
+			return SerializationResult::Null;
 		}
 
 		if (!jsonValue.IsString())
 		{
 			HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-			return false;
+			return SerializationResult::Skipped;
 		}
 
 		value = string_view_type(jsonValue.GetString(), jsonValue.GetStringLength());
-		return true;
+		return SerializationResult::Value;
 	}
 
 	static void HandleMismatchedTypesPolicy(MismatchedTypesPolicy mismatchedTypesPolicy)
@@ -186,8 +186,9 @@ public:
 		assert(this->mNode->IsArray());
 	}
 
-	RapidJsonArrayScope(ScopeUnopened, TAllocator& allocator, SerializationContext& serializationContext, RapidJsonScopeBase<TEncoding>* parent = nullptr)
-		: ArchiveScope<TMode>(serializationContext, ScopeUnopened{})
+	template <SerializationResult TResult>
+	RapidJsonArrayScope(ScopeUnopened<TResult> unopened, TAllocator& allocator, SerializationContext& serializationContext, RapidJsonScopeBase<TEncoding>* parent = nullptr)
+		: ArchiveScope<TMode>(serializationContext, unopened)
 		, RapidJsonScopeBase<TEncoding>(nullptr, parent)
 		, mAllocator(allocator)
 		, mValueIt()
@@ -225,7 +226,7 @@ public:
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
@@ -234,11 +235,11 @@ public:
 		else
 		{
 			SaveJsonValue(value);
-			return true;
+			return SerializationResult::Value;
 		}
 	}
 
-	bool SerializeValue(string_view_type& value)
+	SerializationResult SerializeValue(string_view_type& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
@@ -247,22 +248,23 @@ public:
 		else 
 		{
 			SaveJsonValue(RapidJsonNode(value.data(), static_cast<rapidjson::SizeType>(value.size()), mAllocator));
-			return true;
+			return SerializationResult::Value;
 		}
 	}
 
-	bool SerializeValue(raw_type& value)
+	SerializationResult SerializeValue(raw_type& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
 			RapidJsonNode& jsonNode = LoadNextItem();
 			value.CopyFrom(jsonNode, value.GetAllocator());
+			return SerializationResult::Value;
 		}
 		else
 		{
 			SaveJsonValue(RapidJsonNode(value, mAllocator));
+			return SerializationResult::Value;
 		}
-		return true;	// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks) - False positive: RapidJSON properly manages memory via RAII
 	}
 
 	RapidJsonObjectScope<TMode, TEncoding, TAllocator> OpenObjectScope(size_t)
@@ -273,12 +275,11 @@ public:
 			if (jsonValue.IsObject()) {
 				return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(&jsonValue, mAllocator, this->GetContext(), this);
 			}
-			// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
-			if (!jsonValue.IsNull())
-			{
-				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			if (jsonValue.IsNull()) {
+				return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 			}
-			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened{}, mAllocator, this->GetContext());
+			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
 		}
 		else
 		{
@@ -296,12 +297,11 @@ public:
 			if (jsonValue.IsArray()) {
 				return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(&jsonValue, mAllocator, this->GetContext(), this);
 			}
-			// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
-			if (!jsonValue.IsNull())
-			{
-				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			if (jsonValue.IsNull()) {
+				return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 			}
-			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened{}, mAllocator, this->GetContext());
+			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
 		}
 		else
 		{
@@ -376,8 +376,9 @@ public:
 		assert(this->mNode->IsObject());
 	}
 
-	RapidJsonObjectScope(ScopeUnopened, TAllocator& allocator, SerializationContext& serializationContext, RapidJsonScopeBase<TEncoding>* parent = nullptr)
-		: ArchiveScope<TMode>(serializationContext, ScopeUnopened{})
+	template <SerializationResult TResult>
+	RapidJsonObjectScope(ScopeUnopened<TResult> unopened, TAllocator& allocator, SerializationContext& serializationContext, RapidJsonScopeBase<TEncoding>* parent = nullptr)
+		: ArchiveScope<TMode>(serializationContext, unopened)
 		, RapidJsonScopeBase<TEncoding>(nullptr, parent)
 		, mAllocator(allocator)
 	{ }
@@ -397,12 +398,12 @@ public:
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>, int> = 0>
-	bool SerializeValue(TKey&& key, T& value)
+	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
 			auto* jsonValue = this->LoadJsonValue(key);
-			return jsonValue == nullptr ? false : this->LoadValue(*jsonValue, value, this->GetOptions());
+			return jsonValue == nullptr ? SerializationResult::Absent : this->LoadValue(*jsonValue, value, this->GetOptions());
 		}
 		else
 		{
@@ -422,12 +423,12 @@ public:
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, string_view_type& value)
+	SerializationResult SerializeValue(TKey&& key, string_view_type& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
 			auto* jsonValue = this->LoadJsonValue(key);
-			return jsonValue == nullptr ? false : this->LoadValue(*jsonValue, value, this->GetOptions());
+			return jsonValue == nullptr ? SerializationResult::Absent : this->LoadValue(*jsonValue, value, this->GetOptions());
 		}
 		else {
 			return SaveJsonValue(Convert::ToStringView(key), RapidJsonNode(value.data(), static_cast<rapidjson::SizeType>(value.size()), mAllocator));
@@ -435,7 +436,7 @@ public:
 	}
 
 	template <typename TKey>
-	bool SerializeValue(TKey&& key, raw_type& value)
+	SerializationResult SerializeValue(TKey&& key, raw_type& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
@@ -443,9 +444,9 @@ public:
 			if (jsonValue)
 			{
 				value.CopyFrom(*jsonValue, value.GetAllocator());
-				return true;	// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks) - False positive: RapidJSON properly manages memory via RAII
+				return SerializationResult::Value;	// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks) - False positive: RapidJSON properly manages memory via RAII
 			}
-			return false;
+			return SerializationResult::Absent;
 		}
 		else {
 			return SaveJsonValue(Convert::ToStringView(key), RapidJsonNode(value, mAllocator));
@@ -463,13 +464,13 @@ public:
 				{
 					return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(jsonValue, mAllocator, this->GetContext(), this, Convert::ToStringView(key));
 				}
-				// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
-				if (!jsonValue->IsNull())
-				{
-					RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				if (jsonValue->IsNull()) {
+					return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 				}
+				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
 			}
-			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened{}, mAllocator, this->GetContext());
+			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Absent>{}, mAllocator, this->GetContext());
 		}
 		else
 		{
@@ -490,13 +491,13 @@ public:
 				{
 					return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(jsonValue, mAllocator, this->GetContext(), this, Convert::ToStringView(key));
 				}
-				// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
-				if (!jsonValue->IsNull())
-				{
-					RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				if (jsonValue->IsNull()) {
+					return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 				}
+				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+				return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
 			}
-			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened{}, mAllocator, this->GetContext());
+			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Absent>{}, mAllocator, this->GetContext());
 		}
 		else
 		{
@@ -559,33 +560,33 @@ protected:
 		return it == jObject.MemberEnd() ? nullptr : &it->value;
 	}
 
-	bool SaveJsonValue(const key_type& key, RapidJsonNode&& jsonValue) const
+	SerializationResult SaveJsonValue(const key_type& key, RapidJsonNode&& jsonValue) const
 	{
 		// Checks that the object has not already been saved under the same key
 		assert(this->mNode->GetObject().FindMember(key.c_str()) == this->mNode->GetObject().MemberEnd());
 
 		auto jsonKey = RapidJsonNode(key.data(), static_cast<rapidjson::SizeType>(key.size()), mAllocator);
 		this->mNode->AddMember(std::move(jsonKey), std::move(jsonValue), mAllocator);
-		return true;
+		return SerializationResult::Value;
 	}
 
-	bool SaveJsonValue(key_raw_ptr key, RapidJsonNode&& jsonValue) const
+	SerializationResult SaveJsonValue(key_raw_ptr key, RapidJsonNode&& jsonValue) const
 	{
 		// Checks that the object has not already been saved under the same key
 		assert(this->mNode->GetObject().FindMember(key) == this->mNode->GetObject().MemberEnd());
 
 		this->mNode->AddMember(RapidJsonNode(typename RapidJsonNode::StringRefType(key)), std::move(jsonValue), mAllocator);
-		return true;
+		return SerializationResult::Value;
 	}
 
-	bool SaveJsonValue(key_type_view key, RapidJsonNode&& jsonValue) const
+	SerializationResult SaveJsonValue(key_type_view key, RapidJsonNode&& jsonValue) const
 	{
 		// Checks that the object has not already been saved under the same key
 		assert(FindMember(key) == this->mNode->GetObject().MemberEnd());
 
 		auto jsonKey = RapidJsonNode(key.data(), static_cast<rapidjson::SizeType>(key.size()), mAllocator);
 		this->mNode->AddMember(std::move(jsonKey), std::move(jsonValue), mAllocator);
-		return true;
+		return SerializationResult::Value;
 	}
 
 private:
@@ -649,7 +650,7 @@ public:
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>, int> = 0>
-	bool SerializeValue(T& value)
+	SerializationResult SerializeValue(T& value)
 	{
 		if constexpr (TMode == SerializeMode::Load) {
 			return this->LoadValue(mRootJson, value, this->GetOptions());
@@ -685,11 +686,11 @@ public:
 			} else {
 				mRootJson.SetNull();
 			}
-			return true;
+			return SerializationResult::Value;
 		}
 	}
 
-	bool SerializeValue(string_view_type& value)
+	SerializationResult SerializeValue(string_view_type& value)
 	{
 		if constexpr (TMode == SerializeMode::Load) {
 			return this->LoadValue(mRootJson, value, this->GetOptions());
@@ -697,11 +698,11 @@ public:
 		else
 		{
 			mRootJson.SetString(value.data(), static_cast<rapidjson::SizeType>(value.size()), mRootJson.GetAllocator());
-			return true;	// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks) - False positive: RapidJSON properly manages memory via RAII
+			return SerializationResult::Value;	// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks) - False positive: RapidJSON properly manages memory via RAII
 		}
 	}
 
-	bool SerializeValue(raw_type& value)
+	SerializationResult SerializeValue(raw_type& value)
 	{
 		if constexpr (TMode == SerializeMode::Load)
 		{
@@ -710,7 +711,7 @@ public:
 		else {
 			mRootJson.CopyFrom(value, mRootJson.GetAllocator());
 		}
-		return true;	// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks) - False positive: RapidJSON properly manages memory via RAII
+		return SerializationResult::Value;	// NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks) - False positive: RapidJSON properly manages memory via RAII
 	}
 
 	RapidJsonArrayScope<TMode, TEncoding, allocator_type> OpenArrayScope(size_t arraySize)
@@ -721,12 +722,11 @@ public:
 			{
 				return RapidJsonArrayScope<TMode, TEncoding, allocator_type>(&mRootJson, mRootJson.GetAllocator(), this->GetContext());
 			}
-			// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
-			if (!mRootJson.IsNull())
-			{
-				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			if (mRootJson.IsNull()) {
+				return RapidJsonArrayScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Null>{}, mRootJson.GetAllocator(), this->GetContext());
 			}
-			return RapidJsonArrayScope<TMode, TEncoding, allocator_type>(ScopeUnopened{}, mRootJson.GetAllocator(), this->GetContext());
+			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			return RapidJsonArrayScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Skipped>{}, mRootJson.GetAllocator(), this->GetContext());
 		}
 		else
 		{
@@ -746,12 +746,11 @@ public:
 			{
 				return RapidJsonObjectScope<TMode, TEncoding, allocator_type>(&mRootJson, mRootJson.GetAllocator(), this->GetContext());
 			}
-			// NULL value from the source JSON is excluded from MismatchedTypesPolicy processing
-			if (!mRootJson.IsNull())
-			{
-				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			if (mRootJson.IsNull()) {
+				return RapidJsonObjectScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Null>{}, mRootJson.GetAllocator(), this->GetContext());
 			}
-			return RapidJsonObjectScope<TMode, TEncoding, allocator_type>(ScopeUnopened{}, mRootJson.GetAllocator(), this->GetContext());
+			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
+			return RapidJsonObjectScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Skipped>{}, mRootJson.GetAllocator(), this->GetContext());
 		}
 		else
 		{

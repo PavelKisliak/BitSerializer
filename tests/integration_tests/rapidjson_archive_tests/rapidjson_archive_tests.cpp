@@ -442,6 +442,34 @@ TEST(RapidJsonArchive, SerializeRawJsonPassthrough)
 	EXPECT_EQ(expectedData, outgoing);
 }
 
+TEST(RapidJsonArchive, ShouldReturnRawPayloadStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	{
+		const std::string json = R"({"payload": null})";
+		JsonArchive::input_archive_type archive(json, context);
+		auto scope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+		JsonArchive::raw_type payload;
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("payload", payload));
+		EXPECT_TRUE(payload.IsNull());
+		EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", payload));
+	}
+	{
+		const std::string json = "null";
+		JsonArchive::input_archive_type archive(json, context);
+		JsonArchive::raw_type payload;
+		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(payload));
+		EXPECT_TRUE(payload.IsNull());
+	}
+}
+
 //-----------------------------------------------------------------------------
 // Test paths in archive
 //-----------------------------------------------------------------------------
@@ -902,6 +930,121 @@ TEST(RapidJsonArchive, ValidateNullableFields)
 TEST(RapidJsonArchive, ShouldNotOmitNullableArrayElements)
 {
 	TestOptionalArrayElementsAreNotNullOmitted<JsonArchive>();
+}
+
+//-----------------------------------------------------------------------------
+// Tests of serialization statuses
+//-----------------------------------------------------------------------------
+TEST(RapidJsonArchive, ShouldReturnSerializationStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	const std::string json = R"({"a": null, "nullField": null, "b": "next", "c": 5, "arr": [1, 2], "d": "tail"})";
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+	JsonArchive::input_archive_type archive(json, context);
+	auto scope = archive.OpenObjectScope(0);
+	ASSERT_EQ(SerializationResult::Value, scope.GetResult());
+
+	std::string stringValue = "old";
+	EXPECT_EQ(SerializationResult::Null, Serialize(scope, "a", stringValue));
+	EXPECT_EQ("old", stringValue);
+	EXPECT_EQ(SerializationResult::Value, Serialize(scope, "b", stringValue));
+	EXPECT_EQ("next", stringValue);
+
+	std::nullptr_t nullValue = nullptr;
+	EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("nullField", nullValue));
+	EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", nullValue));
+
+	int intValue = 0;
+	EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("c", intValue));
+	EXPECT_EQ(5, intValue);
+	int skippedValue = 7;
+	EXPECT_EQ(SerializationResult::Skipped, scope.SerializeValue("arr", skippedValue));
+	EXPECT_EQ(7, skippedValue);
+	EXPECT_EQ(SerializationResult::Value, Serialize(scope, "d", stringValue));
+	EXPECT_EQ("tail", stringValue);
+
+	auto missingScope = scope.OpenObjectScope("missing", 0);
+	EXPECT_FALSE(missingScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Absent, missingScope.GetResult());
+
+	auto nullScope = scope.OpenObjectScope("a", 0);
+	EXPECT_FALSE(nullScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Null, nullScope.GetResult());
+
+	auto mismatchScope = scope.OpenObjectScope("c", 0);
+	EXPECT_FALSE(mismatchScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+
+	auto arrayScope = scope.OpenArrayScope("arr", 0);
+	EXPECT_TRUE(arrayScope.IsOpened());
+	EXPECT_EQ(SerializationResult::Value, arrayScope.GetResult());
+}
+
+TEST(RapidJsonArchive, ShouldReturnRootStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	BitSerializer::SerializationOptions options;
+	options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+	BitSerializer::SerializationContext context(options);
+
+	{
+		const std::string json = "null";
+		JsonArchive::input_archive_type archive(json, context);
+		int value = 42;
+		EXPECT_EQ(SerializationResult::Null, archive.SerializeValue(value));
+		EXPECT_EQ(42, value);
+	}
+	{
+		const std::string json = "null";
+		JsonArchive::input_archive_type archive(json, context);
+		std::nullptr_t value = nullptr;
+		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(value));
+	}
+	{
+		const std::string json = "5";
+		JsonArchive::input_archive_type archive(json, context);
+		std::string value = "old";
+		EXPECT_EQ(SerializationResult::Skipped, Serialize(archive, value));
+		EXPECT_EQ("old", value);
+	}
+	{
+		const std::string json = "null";
+		JsonArchive::input_archive_type archive(json, context);
+		auto scope = archive.OpenObjectScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
+	}
+	{
+		const std::string json = "null";
+		JsonArchive::input_archive_type archive(json, context);
+		auto scope = archive.OpenArrayScope(0);
+		EXPECT_FALSE(scope.IsOpened());
+		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
+	}
+}
+
+TEST(RapidJsonArchive, ShouldReturnSaveStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	std::string output;
+	BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	JsonArchive::output_archive_type archive(output, context);
+	{
+		auto objectScope = archive.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, objectScope.GetResult());
+		int intValue = 5;
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("i", intValue));
+		std::string_view stringValue = "text";
+		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("s", stringValue));
+	}
+	archive.Finalize();
+	EXPECT_FALSE(output.empty());
 }
 
 //-----------------------------------------------------------------------------

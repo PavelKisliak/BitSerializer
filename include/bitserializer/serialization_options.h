@@ -60,7 +60,8 @@ namespace BitSerializer
 	enum class OverflowNumberPolicy
 	{
 		/**
-		 * @brief Skips the out-of-range value silently (can be handled later by `Required()` validator).
+		 * @brief Skips the out-of-range value silently and returns `SerializationResult::Overflow`
+		 * (can be handled later by `Required()` validator).
 		 */
 		Skip,
 
@@ -79,7 +80,8 @@ namespace BitSerializer
 	enum class MismatchedTypesPolicy
 	{
 		/**
-		 * @brief Silently skips the mismatched value (can be handled later by `Required()` validator).
+		 * @brief Silently skips the mismatched value and returns `SerializationResult::Mismatch`
+		 * (can be handled later by `Required()` validator).
 		 */
 		Skip,
 

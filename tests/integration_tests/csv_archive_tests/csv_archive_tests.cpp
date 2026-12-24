@@ -572,19 +572,19 @@ TEST_F(CsvArchiveTests, ShouldReturnSerializationStatuses)
 
 	std::nullptr_t nullValue = nullptr;
 	EXPECT_EQ(SerializationResult::Value, rowScope.SerializeValue("emptyNull", nullValue));
-	EXPECT_EQ(SerializationResult::Skipped, rowScope.SerializeValue("str", nullValue));
+	EXPECT_EQ(SerializationResult::Mismatch, rowScope.SerializeValue("str", nullValue));
 	EXPECT_EQ(SerializationResult::Absent, rowScope.SerializeValue("missing", nullValue));
 
 	TestEnum enumValue = TestEnum::Five;
-	EXPECT_EQ(SerializationResult::Skipped, Serialize(rowScope, "emptyEnum", enumValue));
+	EXPECT_EQ(SerializationResult::Mismatch, Serialize(rowScope, "emptyEnum", enumValue));
 	EXPECT_EQ(TestEnum::Five, enumValue);
 
 	std::chrono::seconds duration(7);
-	EXPECT_EQ(SerializationResult::Skipped, Serialize(rowScope, "emptyChrono", duration));
+	EXPECT_EQ(SerializationResult::Mismatch, Serialize(rowScope, "emptyChrono", duration));
 	EXPECT_EQ(7, duration.count());
 
 	time_t timeValue = 123;
-	EXPECT_EQ(SerializationResult::Skipped, Serialize(rowScope, "emptyTime", TimeRef(timeValue)));
+	EXPECT_EQ(SerializationResult::Mismatch, Serialize(rowScope, "emptyTime", TimeRef(timeValue)));
 	EXPECT_EQ(123, timeValue);
 
 	std::filesystem::path pathValue = "old";
@@ -595,6 +595,22 @@ TEST_F(CsvArchiveTests, ShouldReturnSerializationStatuses)
 	EXPECT_EQ(SerializationResult::Value, Serialize(rowScope, "optStr", optionalValue));
 	ASSERT_TRUE(optionalValue.has_value());
 	EXPECT_EQ("", optionalValue.value_or("not empty"));
+
+	{
+		const std::string overflowCsv = "value\n32768";
+		SerializationOptions overflowOptions;
+		overflowOptions.overflowNumberPolicy = OverflowNumberPolicy::Skip;
+		SerializationContext overflowContext(overflowOptions);
+		CsvArchive::input_archive_type overflowArchive(overflowCsv, overflowContext);
+		auto overflowArrayScope = overflowArchive.OpenArrayScope(1);
+		ASSERT_EQ(SerializationResult::Value, overflowArrayScope.GetResult());
+		auto overflowRowScope = overflowArrayScope.OpenObjectScope(0);
+		ASSERT_EQ(SerializationResult::Value, overflowRowScope.GetResult());
+
+		int16_t overflowValue = 7;
+		EXPECT_EQ(SerializationResult::Overflow, overflowRowScope.SerializeValue("value", overflowValue));
+		EXPECT_EQ(7, overflowValue);
+	}
 }
 
 TEST_F(CsvArchiveTests, ShouldReturnSaveStatuses)

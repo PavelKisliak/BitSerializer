@@ -320,7 +320,7 @@ public:
 					errMsg.append(Convert::ToString(mCsvReader->GetCurrentLine()));
 					throw SerializationException(SerializationErrorCode::Overflow, errMsg);
 				}
-				return SerializationResult::Skipped;
+				return SerializationResult::Overflow;
 			}
 			catch (...)
 			{
@@ -334,7 +334,7 @@ public:
 					errMsg.append(Convert::ToString(mCsvReader->GetCurrentLine()));
 					throw SerializationException(SerializationErrorCode::MismatchedTypes, errMsg);
 				}
-				return SerializationResult::Skipped;
+				return SerializationResult::Mismatch;
 			}
 		}
 		return SerializationResult::Absent;
@@ -367,7 +367,7 @@ public:
 				errMsg.append(Convert::ToString(mCsvReader->GetCurrentLine()));
 				throw SerializationException(SerializationErrorCode::MismatchedTypes, errMsg);
 			}
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 		return SerializationResult::Absent;
 	}

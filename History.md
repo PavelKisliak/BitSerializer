@@ -10,7 +10,7 @@
     - A nullable value is unwrapped when loaded; an empty value is skipped.
     - `Required()` accepts an explicit `null` for nullable-capable targets, but not for non-nullable types.
     - `Validate::NotNull()` rejects an explicit `null` for any target type.
-    - `Fallback()` applies to absent or skipped fields and preserves an explicit `null`.
+    - `Fallback()` applies to absent fields and values skipped by a `Skip` policy; an explicit `null` is preserved.
 
 ### Breaking changes
 - Validators and refiners receive `SerializationResult`; custom validators and refiners need updating.
@@ -18,6 +18,8 @@
     - `Required()` now accepts an explicit `null` for nullable-capable targets (an error in 0.91).
     - `Fallback()` no longer overwrites an explicit `null`.
 - `Serialize()`/`SerializeValue()` and archive scopes return `SerializationResult`; custom serializers and archives need updating.
+    - Statuses are `Absent`, `Null`, `Value`, `Mismatch` and `Overflow`; `IsLoaded()` and `IsError()` classify them.
+    - Values skipped by `MismatchedTypesPolicy::Skip` or `OverflowNumberPolicy::Skip` return the original `Mismatch` or `Overflow` status.
 - `PropertyValue` now resolves nullable values; a string-convertible nullable becomes an XML attribute instead of an element.
 - Comparison validators no longer convert the value to the threshold type; mixed-type operands are compared without truncation or wraparound:
     - `GreaterThan(10)` now accepts `10.5` (in 0.91 it was truncated to `10` and rejected).
@@ -29,7 +31,7 @@
     - `MultipleOf(3u)` now accepts `-3` and `MultipleOf(3)` accepts `UINT_MAX` (in 0.91 both failed).
 
 ### Bug fixes
-- Fixed `std::atomic` loading: a missing, null or skipped value no longer overwrites the stored value.
+- Fixed `std::atomic` loading: a missing, null, mismatched or overflowed value no longer overwrites the stored value.
 - Fixed loading an empty XML element into `std::nullptr_t`.
 - Fixed an empty JSON object key triggering an assertion in Debug and desynchronizing `VisitKeys`/map loading in Release.
 

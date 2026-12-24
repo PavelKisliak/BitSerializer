@@ -29,17 +29,21 @@ TEST(RefineFallback, ShouldSetFallbackValueWhenAbsent)
 	EXPECT_EQ(1.0f, testValue);
 }
 
-TEST(RefineFallback, ShouldSetFallbackValueWhenSkipped)
+TEST(RefineFallback, ShouldSetFallbackValueWhenMismatched)
 {
 	// Arrange
 	constexpr auto fallback = Refine::Fallback(1.0f);
-	float testValue = 0;
 
 	// Act
-	fallback(testValue, SerializationResult::Skipped);
+	float mismatchedValue = 0;
+	fallback(mismatchedValue, SerializationResult::Mismatch);
+
+	float overflowValue = 0;
+	fallback(overflowValue, SerializationResult::Overflow);
 
 	// Assert
-	EXPECT_EQ(1.0f, testValue);
+	EXPECT_EQ(1.0f, mismatchedValue);
+	EXPECT_EQ(1.0f, overflowValue);
 }
 
 TEST(RefineFallback, ShouldPreserveExplicitNull)
@@ -140,7 +144,7 @@ TEST(RefineTrimWhitespace, ShouldDoNothingForNonValueStatuses)
 	// Act
 	trimWhitespace(absentValue, SerializationResult::Absent);
 	trimWhitespace(nullValue, SerializationResult::Null);
-	trimWhitespace(skippedValue, SerializationResult::Skipped);
+	trimWhitespace(skippedValue, SerializationResult::Mismatch);
 	trimWhitespace(emptyValue, SerializationResult::Null);
 
 	// Assert
@@ -280,7 +284,7 @@ TEST(RefineToLowerCase, ShouldDoNothingForNonValueStatuses)
 	// Act
 	toLowerCase(absentValue, SerializationResult::Absent);
 	toLowerCase(nullValue, SerializationResult::Null);
-	toLowerCase(skippedValue, SerializationResult::Skipped);
+	toLowerCase(skippedValue, SerializationResult::Mismatch);
 	toLowerCase(emptyValue, SerializationResult::Null);
 
 	// Assert
@@ -390,7 +394,7 @@ TEST(RefineToUpperCase, ShouldDoNothingForNonValueStatuses)
 	// Act
 	toUpperCase(absentValue, SerializationResult::Absent);
 	toUpperCase(nullValue, SerializationResult::Null);
-	toUpperCase(skippedValue, SerializationResult::Skipped);
+	toUpperCase(skippedValue, SerializationResult::Mismatch);
 	toUpperCase(emptyValue, SerializationResult::Null);
 
 	// Assert

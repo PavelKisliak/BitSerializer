@@ -34,7 +34,7 @@ namespace BitSerializer
 				return archive.SerializeValue(std::forward<TKey>(key), temp);
 			}
 		}
-		return SerializationResult::Skipped;
+		return SerializationResult::Mismatch;
 	}
 
 	template <typename TArchive, typename TValue>
@@ -60,6 +60,6 @@ namespace BitSerializer
 				return archive.SerializeValue(temp);
 			}
 		}
-		return SerializationResult::Skipped;
+		return SerializationResult::Mismatch;
 	}
 }

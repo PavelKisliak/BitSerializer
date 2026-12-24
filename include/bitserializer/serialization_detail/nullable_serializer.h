@@ -30,7 +30,7 @@ namespace BitSerializer::Detail
 	 * (`types/std/optional.h`, `types/std/memory.h`).
 	 *
 	 * The serializer returns `Value` when a value was loaded or saved, `Null` for an explicit null,
-	 * `Absent` for an omitted value and `Skipped` when the value was skipped by a policy.
+	 * `Absent` for an omitted value and `Mismatch` or `Overflow` when the value was skipped by a policy.
 	 * A non-`Value` load must leave the nullable empty.
 	 * The type must provide a const boolean conversion and `operator*` which returns a reference.
 	 * The dereference operator must be available for const and non-const values.

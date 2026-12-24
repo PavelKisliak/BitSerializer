@@ -650,9 +650,11 @@ With this wrapper an empty value is not written at all (the key is omitted), whi
 
 `OmitIfNull` is declared in `bitserializer/nullable.h` and is included by the core header. It works with any nullable class that has an explicit boolean conversion and `operator*`: `std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>` and custom optional-like types. Raw pointers and `std::weak_ptr` are not supported. Include the serializer header for the wrapped type as usual (`types/std/optional.h`, `types/std/memory.h`). It only applies to named fields (`KeyValue`, `AttributeValue`, `PropertyValue`); array elements are never omitted. `PropertyValue` resolves nullable values to their underlying type, so a nullable string is serialized as an XML attribute.
 
-Custom nullable types can provide a `Serialize()` overload in their namespace or specialize `BitSerializer::Detail::NullableSerializer`. The serializer returns `SerializationResult`: `Value` when a value was loaded or saved, `Null` for an explicit `null`, `Absent` when the value was omitted and `Skipped` when a policy skipped the value. A non-`Value` load must leave the nullable empty. The type must provide a const boolean conversion and `operator*` returning a reference; `operator*` must be available for const and non-const values. Exceptions from these operators propagate to the caller.
+Custom nullable types can provide a `Serialize()` overload in their namespace or specialize `BitSerializer::Detail::NullableSerializer`. The serializer returns `SerializationResult`: `Value` when a value was loaded or saved, `Null` for an explicit `null`, `Absent` when the value was omitted, and `Mismatch` or `Overflow` when a policy skipped the value. A non-`Value` load must leave the nullable empty. The type must provide a const boolean conversion and `operator*` returning a reference; `operator*` must be available for const and non-const values. Exceptions from these operators propagate to the caller.
 
-Nullable fields follow the serialization status contract described in [Serialization status](#serialization-status): an explicit `null` loads as `Null` (and resets an existing nullable value), while an absent key loads as `Absent`. CSV is positional and cannot represent a real `null`: an empty cell is `Absent` for non-string fields, `Value("")` for string-like fields, and `Value` for `std::nullptr_t`. Consequently, for CSV an empty cell loads into `std::optional<std::string>` as an engaged empty string, while enum/chrono/ctime cells fail conversion (`Skipped` or an exception according to policy) and `std::filesystem::path` becomes an empty path (`Value`). XML attributes are also special: a present empty attribute loads as an empty string/`0` (`Value`), and an absent attribute is `Absent` (including for `std::nullptr_t`).
+Nullable fields follow the serialization status contract described in [Serialization status](#serialization-status): an explicit `null` loads as `Null` (and resets an existing nullable value), while an absent key loads as `Absent`. CSV is positional and cannot represent a real `null`: an empty cell is `Absent` for non-string fields, `Value("")` for string-like fields, and `Value` for `std::nullptr_t`. Consequently, for CSV an empty cell loads into `std::optional<std::string>` as an engaged empty string, while enum/chrono/ctime cells fail conversion (`Mismatch` or an exception according to policy) and `std::filesystem::path` becomes an empty path (`Value`).
+
+XML attributes are also special: a present empty attribute loads as an empty string/`0` (`Value`), and an absent attribute is `Absent` (including for `std::nullptr_t`).
 
 > [!NOTE]
 > For nullable values (`std::optional`, smart pointers, custom nullable types), `Required()` accepts an explicit `null` and rejects only an absent or skipped field, while `Validate::NotNull()` rejects an explicit `null`; combine both to require a non-null value. `Refine::Fallback()` does not overwrite an explicit `null`.
@@ -1578,9 +1580,12 @@ Low-level `Serialize()` overloads return `BitSerializer::SerializationResult`, w
 | `Absent` | the key/element/column/attribute doesn't exist | the value was intentionally omitted (e.g. an empty `OmitIfNull` field in a non-CSV archive) |
 | `Null` | the key/element exists with an explicit `null` value | not returned: writing `null` succeeds as `Value` |
 | `Value` | a value was loaded | a value (including `null` or an empty CSV cell) was written |
-| `Skipped` | a present value was skipped by `MismatchedTypesPolicy::Skip` or `OverflowNumberPolicy::Skip` | the value was not written |
+| `Mismatch` | a present value has an incompatible type or cannot be represented by the target type; `MismatchedTypesPolicy::Skip` leaves the target unchanged and returns this status | not returned |
+| `Overflow` | a present number is outside the target range or too long; `OverflowNumberPolicy::Skip` leaves the target unchanged and returns this status | not returned |
 
-`SerializationResult::Value` is the only successful state; use `if (result == SerializationResult::Value)` or `BitSerializer::IsLoaded(result)`.
+Archive scopes apply `MismatchedTypesPolicy` and `OverflowNumberPolicy` to `Mismatch` and `Overflow`: `ThrowError` throws a `SerializationException`, while `Skip` consumes the value and returns the original `Mismatch` or `Overflow` status. Validators and refiners receive that status, so they can distinguish a type mismatch from a number overflow; a value skipped by policy is not converted to a separate status.
+
+`SerializationResult::Value` is the only successful state; use `if (result == SerializationResult::Value)` or `BitSerializer::IsLoaded(result)`. `BitSerializer::IsError(result)` is `true` for `Mismatch` and `Overflow`.
 
 - `std::nullptr_t` is special: loading a present `null` into `std::nullptr_t` is `Value`; a missing key is still `Absent`. `std::monostate` delegates to `std::nullptr_t`.
 - Raw payloads (`RawPayload`) return `Value` for any present token, including `null`; missing keys return `Absent`.
@@ -1723,7 +1728,7 @@ All validators are declared in the `BitSerializer::Validate` namespace (except `
 > `MultipleOf` evaluates mixed integral and floating-point values in their common arithmetic type, and mixed-signedness integral values are checked without signed/unsigned conversion, so a floating-point value is not truncated to an integer divisor.
 
 > [!NOTE]
-> Built-in validators also accept nullable values (`std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>`). The value is validated only when it is loaded (`SerializationResult::Value`). `Absent`, `Null` and `Skipped` pass all validators except `Required()` and `NotNull()`: `Required()` rejects `Absent` and `Skipped`, and rejects `Null` for non-nullable targets; `NotNull()` rejects only `Null`.
+> Built-in validators also accept nullable values (`std::optional<T>`, `std::unique_ptr<T>`, `std::shared_ptr<T>`). The value is validated only when it is loaded (`SerializationResult::Value`). `Absent`, `Null`, `Mismatch` and `Overflow` pass all validators except `Required()` and `NotNull()`: `Required()` rejects `Absent`, `Mismatch` and `Overflow`, and rejects `Null` for non-nullable targets; `NotNull()` rejects only `Null`.
 
 #### Custom validation
 For domain-specific validation logic, you can provide custom lambda validators:
@@ -1757,7 +1762,7 @@ Custom validators receive the deserialized value and a `SerializationResult` des
 > ```
 > The same change applies to refiners: replace the `bool isLoaded` parameter with `SerializationResult result` and process the value only when `result == SerializationResult::Value`.
 >
-> Validators can distinguish `Absent`, `Null`, `Skipped` and `Value`. Built-in validators other than `Required`/`NotNull` and string refiners process only `Value`. `Required()` accepts `Null` for nullable-capable targets and rejects `Absent`/`Skipped`; `NotNull()` rejects `Null`. `Fallback()` applies to `Absent` and `Skipped` and preserves an explicit `Null`. In 0.91 validators were not nullable-aware: the generic `Required` rejected explicit `null` and `Fallback` overwrote it; these nullable-aware validation semantics are new in 0.92.
+> Validators can distinguish `Absent`, `Null`, `Mismatch`, `Overflow` and `Value`. Built-in validators other than `Required`/`NotNull` and string refiners process only `Value`. `Required()` accepts `Null` for nullable-capable targets and rejects `Absent`/`Mismatch`/`Overflow`; `NotNull()` rejects `Null`. `Fallback()` applies to `Absent` and to `Mismatch`/`Overflow` returned when the corresponding policy is `Skip`, and preserves an explicit `Null`. In 0.91 validators were not nullable-aware: the generic `Required` rejected explicit `null` and `Fallback` overwrote it; these nullable-aware validation semantics are new in 0.92.
 
 #### Complete example
 ```cpp
@@ -1877,7 +1882,7 @@ Available refiners:
 
 | Refiner                  | Description   |
 | ------------------------ | ------------------------ |
-| `Fallback(defaultValue)` | Provides a default value when the field is absent or skipped; an explicit `null` is preserved |
+| `Fallback(defaultValue)` | Provides a default value when the field is absent or skipped by `MismatchedTypesPolicy::Skip`/`OverflowNumberPolicy::Skip`; an explicit `null` is preserved |
 | `TrimWhitespace()`       | Removes leading and trailing whitespace from strings |
 | `ToLowerCase()`          | Converts ASCII letters to lowercase |
 | `ToUpperCase()`          | Converts ASCII letters to uppercase |

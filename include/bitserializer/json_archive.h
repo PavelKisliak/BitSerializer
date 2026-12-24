@@ -263,6 +263,53 @@ public:
 	virtual void CloseObject(bool expectedComma) = 0;
 };
 
+/**
+ * @brief Cold path of `ResolveJsonReadResult()` for a mismatched or overflowing value.
+ *
+ * Applies `MismatchedTypesPolicy` or `OverflowNumberPolicy` and consumes the token
+ * with `SkipValue()` when the configured policy skips it.
+ */
+inline BITSERIALIZER_NOINLINE SerializationResult ApplyJsonReadPolicy(IJsonReader& reader,
+	const SerializationOptions& options,
+	SerializationResult result)
+{
+	if (result == SerializationResult::Mismatch)
+	{
+		if (options.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError) {
+			throw SerializationException(SerializationErrorCode::MismatchedTypes,
+				"The type of target field does not match the value being loaded");
+		}
+	}
+	else if (result == SerializationResult::Overflow)
+	{
+		if (options.overflowNumberPolicy == OverflowNumberPolicy::ThrowError) {
+			throw SerializationException(SerializationErrorCode::Overflow,
+				"The target field range is insufficient for the value being loaded");
+		}
+	}
+
+	reader.SkipValue();
+	return result;
+}
+
+/**
+ * @brief Applies the configured policies to a JSON reader result.
+ *
+ * `Absent`, `Value` and `Null` are returned as-is. `Mismatch` and `Overflow` select
+ * `MismatchedTypesPolicy` or `OverflowNumberPolicy`. The `ThrowError` policy throws
+ * a `SerializationException`; `Skip` consumes the token with `SkipValue()` and returns
+ * the original status.
+ */
+BITSERIALIZER_FORCEINLINE SerializationResult ResolveJsonReadResult(IJsonReader& reader,
+	const SerializationOptions& options,
+	SerializationResult result)
+{
+	if (!IsError(result)) {
+		return result;
+	}
+	return ApplyJsonReadPolicy(reader, options, result);
+}
+
 //-----------------------------------------------------------------------------
 // Json writers
 //-----------------------------------------------------------------------------
@@ -635,7 +682,7 @@ public:
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const auto result = mJsonReader->ReadValue(value);
+		const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->ReadValue(value));
 		// The array slot is consumed even when the value is skipped by the policy,
 		// so the next value still has to read its separator.
 		++mIndex;
@@ -649,7 +696,7 @@ public:
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const auto result = mJsonReader->ReadValue(value);
+		const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->ReadValue(value));
 		++mIndex;
 		return result;
 	}
@@ -693,7 +740,7 @@ public:
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const auto result = mJsonReader->OpenArray();
+		const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->OpenArray());
 		// The array slot is consumed in both cases (on mismatch the value was skipped by the policy).
 		++mIndex;
 		if (result == SerializationResult::Value) {
@@ -702,7 +749,7 @@ public:
 		if (result == SerializationResult::Null) {
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 	[[nodiscard]] JsonReadObjectScope<TFormat> OpenObjectScope(size_t)
@@ -712,7 +759,7 @@ public:
 			mJsonReader->ReadValueSeparator();
 		}
 
-		const auto result = mJsonReader->OpenObject();
+		const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->OpenObject());
 		// The array slot is consumed in both cases (on mismatch the value was skipped by the policy).
 		++mIndex;
 		if (result == SerializationResult::Value) {
@@ -721,7 +768,7 @@ public:
 		if (result == SerializationResult::Null) {
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 private:
@@ -830,7 +877,7 @@ public:
 			++mIndex;
 			mCurrentKey = {};
 			mHasCurrentKey = false;
-			return mJsonReader->ReadValue(value);
+			return ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->ReadValue(value));
 		}
 		return SerializationResult::Absent;
 	}
@@ -843,7 +890,7 @@ public:
 			++mIndex;
 			mCurrentKey = {};
 			mHasCurrentKey = false;
-			return mJsonReader->ReadValue(value);
+			return ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->ReadValue(value));
 		}
 		return SerializationResult::Absent;
 	}
@@ -869,7 +916,7 @@ public:
 	{
 		if (FindValueByKey(std::forward<TKey>(key)))
 		{
-			const auto result = mJsonReader->OpenArray();
+			const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->OpenArray());
 			if (result == SerializationResult::Value) {
 				return {mJsonReader, GetContext(), this};
 			}
@@ -877,7 +924,7 @@ public:
 			if (result == SerializationResult::Null) {
 				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 			}
-			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+			return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 		}
 		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
@@ -887,7 +934,7 @@ public:
 	{
 		if (FindValueByKey(std::forward<TKey>(key)))
 		{
-			const auto result = mJsonReader->OpenObject();
+			const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->OpenObject());
 			if (result == SerializationResult::Value) {
 				return {mJsonReader, GetContext(), this};
 			}
@@ -895,7 +942,7 @@ public:
 			if (result == SerializationResult::Null) {
 				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 			}
-			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+			return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 		}
 		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
@@ -1016,12 +1063,12 @@ public:
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonArchiveTraits<TFormat>::string_view_type>, int> = 0>
 	SerializationResult SerializeValue(T& value) const
 	{
-		return mJsonReader->ReadValue(value);
+		return ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->ReadValue(value));
 	}
 
 	SerializationResult SerializeValue(std::string& value) const
 	{
-		return mJsonReader->ReadValue(value);
+		return ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->ReadValue(value));
 	}
 
 	template <ArchiveType FRaw>
@@ -1035,26 +1082,26 @@ public:
 
 	[[nodiscard]] JsonReadArrayScope<TFormat> OpenArrayScope(size_t) const
 	{
-		const auto result = mJsonReader->OpenArray();
+		const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->OpenArray());
 		if (result == SerializationResult::Value) {
 			return {mJsonReader, GetContext()};
 		}
 		if (result == SerializationResult::Null) {
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 	[[nodiscard]] JsonReadObjectScope<TFormat> OpenObjectScope(size_t) const
 	{
-		const auto result = mJsonReader->OpenObject();
+		const auto result = ResolveJsonReadResult(*mJsonReader, GetOptions(), mJsonReader->OpenObject());
 		if (result == SerializationResult::Value) {
 			return {mJsonReader, GetContext()};
 		}
 		if (result == SerializationResult::Null) {
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 	void Finalize() { mJsonReader->VerifyEnd(); }

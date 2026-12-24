@@ -20,7 +20,7 @@ namespace BitSerializer::Json::Detail
 	public:
 		static constexpr bool is_stream_based = true;
 
-		JsonStreamReader(std::istream& inputStream, const SerializationOptions& serializationOptions);
+		JsonStreamReader(std::istream& inputStream);
 
 		[[nodiscard]] size_t GetPosition() const noexcept override { return mEncodedStreamReader.GetPosition(); }
 		void SetPosition(size_t pos) override;
@@ -69,17 +69,18 @@ namespace BitSerializer::Json::Detail
 
 	private:
 		ValueType ReadValueTypeImpl();
+		ValueType ReadValueTypeImpl(char ch);
 		bool ReadStringImpl(std::string& outValue);
+		bool TryConsumeNull(char ch);
 		template <typename T>
 		SerializationResult ReadNumberImpl(T& value);
 		void SkipValueImpl();
-		SerializationResult HandleMismatchedTypesPolicyStream();
+		SerializationResult HandleMismatchedValue(char ch);
 
 		Convert::Utf::EncodedStreamReader<char> mEncodedStreamReader;
 		std::string mKeyBuffer;
 		std::string mValueBuffer;
 		size_t mLineNumber = 1;
-		const SerializationOptions& mSerializationOptions;
 	};
 
 	extern template class JsonStreamReader<ArchiveType::Json>;

@@ -314,7 +314,7 @@ namespace
 				"The type of target field does not match the value being loaded");
 		}
 		SkipValueImpl(inputData, pos);
-		return actualType == ValueType::Nil ? SerializationResult::Null : SerializationResult::Skipped;
+		return actualType == ValueType::Nil ? SerializationResult::Null : SerializationResult::Mismatch;
 	}
 
 	template <typename T>
@@ -926,7 +926,7 @@ namespace
 				"The type of target field does not match the value being loaded");
 		}
 		SkipValueImpl(binaryStreamReader);
-		return actualType == ValueType::Nil ? SerializationResult::Null : SerializationResult::Skipped;
+		return actualType == ValueType::Nil ? SerializationResult::Null : SerializationResult::Mismatch;
 	}
 
 	template <typename T>

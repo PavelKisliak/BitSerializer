@@ -52,12 +52,21 @@ protected:
 
 namespace PugiXmlExtensions
 {
+	template <typename T>
+	[[nodiscard]] inline T EnsureCreated(T value, const char* errorMessage)
+	{
+		if (value.empty()) {
+			throw SerializationException(SerializationErrorCode::InputOutputError, errorMessage);
+		}
+		return value;
+	}
+
 	inline pugi::xml_node AppendChild(pugi::xml_node& node, const PugiXmlArchiveTraits::key_type& key) {
-		return node.append_child(key.c_str());
+		return EnsureCreated(node.append_child(key.c_str()), "Failed to create XML node");
 	}
 
 	inline pugi::xml_node AppendChild(pugi::xml_node& node, const pugi::char_t* key) {
-		return node.append_child(key);
+		return EnsureCreated(node.append_child(key), "Failed to create XML node");
 	}
 
 	inline pugi::xml_node GetChild(pugi::xml_node& node, const PugiXmlArchiveTraits::key_type& key) {
@@ -69,11 +78,11 @@ namespace PugiXmlExtensions
 	}
 
 	inline pugi::xml_attribute AppendAttribute(pugi::xml_node& node, const PugiXmlArchiveTraits::key_type& key) {
-		return node.append_attribute(key.c_str());
+		return EnsureCreated(node.append_attribute(key.c_str()), "Failed to create XML attribute");
 	}
 
 	inline pugi::xml_attribute AppendAttribute(pugi::xml_node& node, const pugi::char_t* key) {
-		return node.append_attribute(key);
+		return EnsureCreated(node.append_attribute(key), "Failed to create XML attribute");
 	}
 
 	inline pugi::xml_attribute GetAttribute(pugi::xml_node& node, const PugiXmlArchiveTraits::key_type& key) {
@@ -86,7 +95,7 @@ namespace PugiXmlExtensions
 
 #ifdef PUGIXML_HAS_STRING_VIEW
 	inline pugi::xml_node AppendChild(pugi::xml_node& node, PugiXmlArchiveTraits::string_view_type key) {
-		return node.append_child(key);
+		return EnsureCreated(node.append_child(key), "Failed to create XML node");
 	}
 
 	inline pugi::xml_node GetChild(pugi::xml_node& node, PugiXmlArchiveTraits::string_view_type key) {
@@ -94,7 +103,7 @@ namespace PugiXmlExtensions
 	}
 
 	inline pugi::xml_attribute AppendAttribute(pugi::xml_node& node, PugiXmlArchiveTraits::string_view_type key) {
-		return node.append_attribute(key);
+		return EnsureCreated(node.append_attribute(key), "Failed to create XML attribute");
 	}
 
 	inline pugi::xml_attribute GetAttribute(pugi::xml_node& node, PugiXmlArchiveTraits::string_view_type key) {
@@ -153,6 +162,7 @@ namespace PugiXmlExtensions
 					throw SerializationException(SerializationErrorCode::Overflow,
 						std::string("The size of target field is not sufficient to deserialize number: ") + PugiXmlExtensions::ToNarrowString(strValue));
 				}
+				return SerializationResult::Overflow;
 			}
 			catch (...)
 			{
@@ -161,14 +171,14 @@ namespace PugiXmlExtensions
 					throw SerializationException(SerializationErrorCode::MismatchedTypes,
 						std::string("The type of target field does not match the value being loaded: ") + PugiXmlExtensions::ToNarrowString(strValue));
 				}
+				return SerializationResult::Mismatch;
 			}
-			return SerializationResult::Skipped;
 		}
 
 		if (node.first_child().type() == pugi::node_element)
 		{
 			HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 		return SerializationResult::Null;
 	}
@@ -180,7 +190,7 @@ namespace PugiXmlExtensions
 			return SerializationResult::Value;
 		}
 		HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-		return SerializationResult::Skipped;
+		return SerializationResult::Mismatch;
 	}
 
 	inline SerializationResult LoadValue(const pugi::xml_node& node, PugiXmlArchiveTraits::string_view_type& value, const SerializationOptions& serializationOptions)
@@ -193,7 +203,7 @@ namespace PugiXmlExtensions
 		if (node.first_child().type() == pugi::node_element)
 		{
 			HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 		return SerializationResult::Null;
 	}
@@ -291,13 +301,9 @@ public:
 		}
 		else
 		{
-			auto child = mNode.append_child(PUGIXML_TEXT("value"));
-			if (!child.empty())
-			{
-				PugiXmlExtensions::SaveValue(child, value);
-				return SerializationResult::Value;
-			}
-			return SerializationResult::Skipped;
+			auto child = PugiXmlExtensions::AppendChild(mNode, PUGIXML_TEXT("value"));
+			PugiXmlExtensions::SaveValue(child, value);
+			return SerializationResult::Value;
 		}
 	}
 
@@ -315,16 +321,14 @@ public:
 					return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
-			auto node = mNode.append_child(PUGIXML_TEXT("array"));
-			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
+			auto node = PugiXmlExtensions::AppendChild(mNode, PUGIXML_TEXT("array"));
+			return PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
 
@@ -342,16 +346,14 @@ public:
 					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
-			auto node = mNode.append_child(PUGIXML_TEXT("object"));
-			return node.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlObjectScope<TMode>(node, ArchiveScope<TMode>::GetContext());
+			auto node = PugiXmlExtensions::AppendChild(mNode, PUGIXML_TEXT("object"));
+			return PugiXmlObjectScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
 
@@ -436,9 +438,6 @@ public:
 		else
 		{
 			auto attr = PugiXmlExtensions::AppendAttribute(mNode, PugiXmlExtensions::ToKeyView(key));
-			if (attr.empty()) {
-				return SerializationResult::Skipped;
-			}
 			if constexpr (!std::is_null_pointer_v<T>) {
 				attr.set_value(value);
 			}
@@ -462,10 +461,6 @@ public:
 		else
 		{
 			auto attr = PugiXmlExtensions::AppendAttribute(mNode, PugiXmlExtensions::ToKeyView(key));
-			if (attr.empty()) {
-				return SerializationResult::Skipped;
-			}
-
 			attr.set_value(value.data(), value.size());
 			return SerializationResult::Value;
 		}
@@ -538,9 +533,6 @@ public:
 		else
 		{
 			auto child = PugiXmlExtensions::AppendChild(mNode, PugiXmlExtensions::ToKeyView(key));
-			if (child.empty()) {
-				return SerializationResult::Skipped;
-			}
 			PugiXmlExtensions::SaveValue(child, value);
 			return SerializationResult::Value;
 		}
@@ -561,16 +553,14 @@ public:
 					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto child = PugiXmlExtensions::AppendChild(mNode, PugiXmlExtensions::ToKeyView(key));
-			return child.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlObjectScope<TMode>(child, ArchiveScope<TMode>::GetContext());
+			return PugiXmlObjectScope<TMode>(child, ArchiveScope<TMode>::GetContext());
 		}
 	}
 
@@ -589,16 +579,14 @@ public:
 					return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = PugiXmlExtensions::AppendChild(mNode, PugiXmlExtensions::ToKeyView(key));
-			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
+			return PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
 
@@ -673,16 +661,14 @@ public:
 					return PugiXmlArrayScope<TMode>(childNode, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
-			auto node = mRootXml.append_child(PUGIXML_TEXT("array"));
-			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
+			auto node = PugiXmlExtensions::AppendChild(mRootXml, PUGIXML_TEXT("array"));
+			return PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
 
@@ -698,16 +684,14 @@ public:
 					return PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 				}
 				PugiXmlExtensions::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto node = PugiXmlExtensions::AppendChild(mRootXml, PugiXmlExtensions::ToKeyView(key));
-			return node.empty()
-				? PugiXmlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
+			return PugiXmlArrayScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
 
@@ -729,16 +713,14 @@ public:
 				if (node.type() == pugi::node_null) {
 					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
-				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
-			auto node = mRootXml.append_child(PUGIXML_TEXT("root"));
-			return node.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlObjectScope<TMode>(node, ArchiveScope<TMode>::GetContext());
+			auto node = PugiXmlExtensions::AppendChild(mRootXml, PUGIXML_TEXT("root"));
+			return PugiXmlObjectScope<TMode>(node, ArchiveScope<TMode>::GetContext());
 		}
 	}
 
@@ -761,16 +743,14 @@ public:
 				if (child.type() == pugi::node_null) {
 					return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 				}
-				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+				return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 			}
 			return PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 		}
 		else
 		{
 			auto child = PugiXmlExtensions::AppendChild(mRootXml, PugiXmlExtensions::ToKeyView(key));
-			return child.empty()
-				? PugiXmlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext())
-				: PugiXmlObjectScope<TMode>(child, ArchiveScope<TMode>::GetContext());
+			return PugiXmlObjectScope<TMode>(child, ArchiveScope<TMode>::GetContext());
 		}
 	}
 

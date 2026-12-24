@@ -97,7 +97,7 @@ TEST(SerializationResult, PropagatesStatusToOptional)
 		EXPECT_FALSE(value.has_value());
 	}
 
-	// Skipped value into optional
+	// Mismatched value into optional
 	{
 		SerializationOptions skipOptions;
 		skipOptions.mismatchedTypesPolicy = MismatchedTypesPolicy::Skip;
@@ -109,7 +109,7 @@ TEST(SerializationResult, PropagatesStatusToOptional)
 		auto scope = archive.OpenObjectScope(0);
 
 		std::optional<int> value = 42;
-		EXPECT_EQ(SerializationResult::Skipped, Serialize(scope, std::wstring(L"field"), value));
+		EXPECT_EQ(SerializationResult::Mismatch, Serialize(scope, std::wstring(L"field"), value));
 		EXPECT_FALSE(value.has_value());
 	}
 }
@@ -147,7 +147,7 @@ TEST(SerializationResult, PropagatesStatusToSmartPointersAndMonostate)
 		EXPECT_FALSE(sharedValue);
 	}
 
-	// Skipped value into unique_ptr/shared_ptr resets them
+	// Mismatched value into unique_ptr/shared_ptr resets them
 	{
 		SerializationOptions skipOptions;
 		skipOptions.mismatchedTypesPolicy = MismatchedTypesPolicy::Skip;
@@ -159,10 +159,10 @@ TEST(SerializationResult, PropagatesStatusToSmartPointersAndMonostate)
 		auto scope = archive.OpenObjectScope(0);
 
 		auto uniqueValue = std::make_unique<int>(1);
-		EXPECT_EQ(SerializationResult::Skipped, Serialize(scope, std::wstring(L"field"), uniqueValue));
+		EXPECT_EQ(SerializationResult::Mismatch, Serialize(scope, std::wstring(L"field"), uniqueValue));
 		EXPECT_FALSE(uniqueValue);
 		auto sharedValue = std::make_shared<int>(1);
-		EXPECT_EQ(SerializationResult::Skipped, Serialize(scope, std::wstring(L"field"), sharedValue));
+		EXPECT_EQ(SerializationResult::Mismatch, Serialize(scope, std::wstring(L"field"), sharedValue));
 		EXPECT_FALSE(sharedValue);
 	}
 
@@ -223,7 +223,7 @@ TEST(SerializationResult, AtomicKeepsValueUnlessLoaded)
 		EXPECT_EQ(7, value.load());
 	}
 
-	// Skipped value
+	// Mismatched value
 	{
 		SerializationOptions skipOptions;
 		skipOptions.mismatchedTypesPolicy = MismatchedTypesPolicy::Skip;
@@ -234,7 +234,7 @@ TEST(SerializationResult, AtomicKeepsValueUnlessLoaded)
 		ArchiveStub::input_archive_type archive(inputRoot, skipContext);
 		auto scope = archive.OpenObjectScope(0);
 		std::atomic<int> value{ 42 };
-		EXPECT_EQ(SerializationResult::Skipped, Serialize(scope, std::wstring(L"field"), value));
+		EXPECT_EQ(SerializationResult::Mismatch, Serialize(scope, std::wstring(L"field"), value));
 		EXPECT_EQ(42, value.load());
 	}
 }
@@ -304,7 +304,7 @@ TEST(SerializationResult, PropagatesStatusToVariant)
 		auto scope = archive.OpenObjectScope(0);
 
 		std::variant<int, std::string> value = 7;
-		EXPECT_EQ(SerializationResult::Skipped, Serialize(scope, std::wstring(L"field"), value));
+		EXPECT_EQ(SerializationResult::Mismatch, Serialize(scope, std::wstring(L"field"), value));
 		ASSERT_TRUE(std::holds_alternative<int>(value));
 		EXPECT_EQ(7, std::get<int>(value));
 	}

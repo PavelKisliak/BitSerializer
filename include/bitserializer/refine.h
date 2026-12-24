@@ -16,9 +16,10 @@
 namespace BitSerializer::Refine
 {
 	/**
-	 * @brief Provides a fallback value for absent deserialization data.
+	 * @brief Provides a fallback value for absent or invalid deserialization data.
 	 *
-	 * Applies the default value when the value is absent or skipped by a policy.
+	 * Applies the default value when the value is absent or has a `Mismatch`/`Overflow`
+	 * status (for example when skipped by the corresponding policy).
 	 * An explicit `null` is preserved and a loaded value is not changed.
 	 */
 	template <class T>
@@ -37,7 +38,7 @@ namespace BitSerializer::Refine
 		{
 			static_assert(std::is_assignable_v<TValue&, T>, "BitSerializer. The specified fallback value cannot be assigned to the target value.");
 
-			if (result == SerializationResult::Absent || result == SerializationResult::Skipped) {
+			if (result == SerializationResult::Absent || IsError(result)) {
 				value = mDefaultValue;
 			}
 		}

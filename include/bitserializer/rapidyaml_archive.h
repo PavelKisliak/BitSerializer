@@ -199,7 +199,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 			{
 				if (!yamlValue.is_val() && !yamlValue.is_keyval()) {
 					HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-					return SerializationResult::Skipped;
+					return SerializationResult::Mismatch;
 				}
 
 				if (IsNullYamlValue(yamlValue.val())) {
@@ -214,7 +214,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 			{
 				if (!yamlValue.is_val() && !yamlValue.is_keyval()) {
 					HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-					return SerializationResult::Skipped;
+					return SerializationResult::Mismatch;
 				}
 
 				if (IsNullYamlValue(yamlValue.val())) {
@@ -370,7 +370,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 							return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 						}
 						HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 					}
 					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 				}
@@ -401,7 +401,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 							return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 						}
 						HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 					}
 					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Absent>{}, ArchiveScope<TMode>::GetContext());
 				}
@@ -565,7 +565,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 					}
 					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -596,7 +596,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 					}
 					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -652,7 +652,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 					}
 					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{
@@ -676,7 +676,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
 					}
 					HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Skipped>{}, ArchiveScope<TMode>::GetContext());
+					return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Mismatch>{}, ArchiveScope<TMode>::GetContext());
 				}
 				else
 				{

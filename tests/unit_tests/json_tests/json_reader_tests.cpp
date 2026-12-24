@@ -57,41 +57,30 @@ TYPED_TEST(JsonReaderTest, ReadNullShouldThrowExceptionWhenValueInUpperCase)
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadNullShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadNullShouldThrowExceptionWhenLiteralIsInvalid)
+{
+	for (const auto* testJson : { "nul", "nulx", "tru", "fals" })
+	{
+		this->PrepareReader(testJson);
+		std::nullptr_t value{};
+		EXPECT_THROW(this->mJsonReader->ReadValue(value), BitSerializer::ParsingException);
+	}
+}
+
+TYPED_TEST(JsonReaderTest, ReadNullShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "true", "123", "[ ]", "{ }" })
 	{
 		this->PrepareReader(testJson);
 		std::nullptr_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_FALSE(this->mJsonReader->IsEnd());
 	}
-}
-
-TYPED_TEST(JsonReaderTest, ReadNullShouldSkipValueWhenMismatchedTypes)
-{
-	std::nullptr_t value{};
-	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Null should be skipped";
 }
 
 TYPED_TEST(JsonReaderTest, ReadNullIntoNonNullTargetShouldReturnNull)
 {
 	this->PrepareReader("null");
-	int value = 42;
-	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mJsonReader->ReadValue(value));
-	EXPECT_EQ(42, value);
-	EXPECT_TRUE(this->mJsonReader->IsEnd());
-}
-
-TYPED_TEST(JsonReaderTest, ReadNullIntoNonNullTargetShouldReturnNullWithThrowPolicy)
-{
-	this->PrepareReader("null", BitSerializer::OverflowNumberPolicy::ThrowError,
-		BitSerializer::MismatchedTypesPolicy::ThrowError);
 	int value = 42;
 	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
@@ -141,27 +130,16 @@ TYPED_TEST(JsonReaderTest, ReadBooleanShouldThrowExceptionWhenValueInUpperCase)
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadBooleanShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadBooleanShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "\"true\"", "3.14", "1e0", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		bool value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		bool value = true;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_TRUE(value);
+		EXPECT_FALSE(this->mJsonReader->IsEnd());
 	}
-}
-
-TYPED_TEST(JsonReaderTest, ReadBooleanShouldSkipValueWhenMismatchedTypes)
-{
-	bool value = false;
-	this->PrepareReader("[true]", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
-	EXPECT_FALSE(value);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
 
 TYPED_TEST(JsonReaderTest, ReadBooleanFromZeroAndOne)
@@ -177,16 +155,14 @@ TYPED_TEST(JsonReaderTest, ReadBooleanFromZeroAndOne)
 	EXPECT_FALSE(value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadBooleanShouldThrowExceptionForNumbersOtherThanZeroAndOne)
+TYPED_TEST(JsonReaderTest, ReadBooleanShouldReturnMismatchForNumbersOtherThanZeroAndOne)
 {
 	for (const auto *testJson : { "12", "10", "01", "0.0" })
 	{
 		this->PrepareReader(testJson);
-		bool value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
+		bool value = true;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_TRUE(value);
 	}
 }
 
@@ -196,7 +172,7 @@ TYPED_TEST(JsonReaderTest, ReadBooleanShouldThrowExceptionWhenLiteralIsInvalid)
 	{
 		this->PrepareReader(testJson);
 		bool value{};
-		EXPECT_ANY_THROW(this->mJsonReader->ReadValue(value));
+		EXPECT_THROW(this->mJsonReader->ReadValue(value), BitSerializer::ParsingException);
 	}
 }
 
@@ -216,31 +192,26 @@ TYPED_TEST(JsonReaderTest, ReadInt8)
 	EXPECT_EQ(std::numeric_limits<int8_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt8ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadInt8ShouldReturnOverflow)
 {
 	for (const auto *testJson : { "-129", "128" })
 	{
 		this->PrepareReader(testJson);
-		int8_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-		EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+		int8_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
+		EXPECT_FALSE(this->mJsonReader->IsEnd());
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt8ShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadInt8ShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "3.14", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		int8_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		int8_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
@@ -259,28 +230,22 @@ TYPED_TEST(JsonReaderTest, ReadUInt8)
 	EXPECT_EQ(std::numeric_limits<uint8_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt8ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadUInt8ShouldReturnOverflow)
 {
-	uint8_t value{};
+	uint8_t value = 7;
 	this->PrepareReader("256");
-	BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-		this->mJsonReader->ReadValue(value);
-	});
-	EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-	EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(7, value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt8ShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadUInt8ShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "-1", "3.14", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		uint8_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		uint8_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
@@ -299,31 +264,25 @@ TYPED_TEST(JsonReaderTest, ReadInt16)
 	EXPECT_EQ(std::numeric_limits<int16_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt16ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadInt16ShouldReturnOverflow)
 {
 	for (const auto *testJson : { "-32769", "32768" })
 	{
 		this->PrepareReader(testJson);
-		int16_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-		EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+		int16_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt16ShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadInt16ShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "3.14", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		int16_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		int16_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
@@ -337,28 +296,22 @@ TYPED_TEST(JsonReaderTest, ReadUInt16)
 	EXPECT_EQ(std::numeric_limits<uint16_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt16ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadUInt16ShouldReturnOverflow)
 {
-	uint16_t value{};
+	uint16_t value = 7;
 	this->PrepareReader("65536");
-	BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-		this->mJsonReader->ReadValue(value);
-	});
-	EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-	EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(7, value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt16ShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadUInt16ShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "-1", "3.14", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		uint16_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		uint16_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
@@ -377,40 +330,39 @@ TYPED_TEST(JsonReaderTest, ReadInt32)
 	EXPECT_EQ(std::numeric_limits<int32_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt32ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadInt32ShouldReturnOverflow)
 {
 	for (const auto *testJson : { "-2147483649", "2147483648" })
 	{
 		this->PrepareReader(testJson);
-		int32_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-		EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+		int32_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt32ShouldSkipValueWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadInt32ShouldReturnOverflowWithoutConsuming)
 {
-	this->PrepareReader("2147483648", BitSerializer::OverflowNumberPolicy::Skip);
+	this->PrepareReader("2147483648");
 	int32_t value = 42;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
+
+	int64_t wideValue = 0;
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(wideValue));
+	EXPECT_EQ(2147483648LL, wideValue);
+	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt32ShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadInt32ShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "3.14", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		int32_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		int32_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
@@ -425,28 +377,22 @@ TYPED_TEST(JsonReaderTest, ReadUInt32)
 	EXPECT_EQ(std::numeric_limits<uint32_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt32ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadUInt32ShouldReturnOverflow)
 {
-	uint32_t value{};
+	uint32_t value = 7;
 	this->PrepareReader("4294967296");
-	BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-		this->mJsonReader->ReadValue(value);
-	});
-	EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-	EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(7, value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt32ShouldThrowExceptionWhenMismatchedType)
+TYPED_TEST(JsonReaderTest, ReadUInt32ShouldReturnMismatchWhenMismatchedType)
 {
 	for (const auto *testJson : { "-1", "3.14", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		uint32_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		uint32_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
@@ -465,38 +411,37 @@ TYPED_TEST(JsonReaderTest, ReadInt64)
 	EXPECT_EQ(std::numeric_limits<int64_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt64ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadInt64ShouldReturnOverflow)
 {
-	int64_t value{};
+	int64_t value = 7;
 	this->PrepareReader("9223372036854775808");
-	BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-		this->mJsonReader->ReadValue(value);
-	});
-	EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-	EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(7, value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt64ShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadInt64ShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "3.14", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		int64_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		int64_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadInt64ShouldSkipValueWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadInt64ShouldReturnMismatchWithoutConsuming)
 {
-	this->PrepareReader("3.14", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
+	this->PrepareReader("3.14");
 	int64_t int64 = 0x1020;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(int64));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(int64));
 	EXPECT_EQ(0x1020, int64);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
+
+	double wideValue = 0;
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(wideValue));
+	EXPECT_DOUBLE_EQ(3.14, wideValue);
+	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
 
 //-----------------------------------------------------------------------------
@@ -510,56 +455,58 @@ TYPED_TEST(JsonReaderTest, ReadUInt64)
 	EXPECT_EQ(std::numeric_limits<uint64_t>::max(), value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt64ShouldThrowExceptionWhenOverflow)
+TYPED_TEST(JsonReaderTest, ReadUInt64ShouldReturnOverflow)
 {
-	uint64_t value{};
+	uint64_t value = 7;
 	this->PrepareReader("18446744073709551616");
-	BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-		this->mJsonReader->ReadValue(value);
-	});
-	EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
-	EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(7, value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt64ShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadUInt64ShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "-1", "\"123\"", "false", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		uint64_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		uint64_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt64ShouldSkipValueWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadUInt64ShouldReturnMismatchWithoutConsuming)
 {
 	uint64_t uInt64 = 123;
-	this->PrepareReader("3.14", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(uInt64));
+	this->PrepareReader("3.14");
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(uInt64));
 	EXPECT_EQ(123, uInt64);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
+
+	double wideValue = 0;
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(wideValue));
+	EXPECT_DOUBLE_EQ(3.14, wideValue);
 }
 
-TYPED_TEST(JsonReaderTest, ReadUInt64ShouldSkipValueWhenNegative)
+TYPED_TEST(JsonReaderTest, ReadUInt64ShouldReturnMismatchWhenNegative)
 {
 	uint64_t uInt64 = 123;
-	this->PrepareReader("-1", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(uInt64));
+	this->PrepareReader("-1");
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(uInt64));
 	EXPECT_EQ(123, uInt64);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
+
+	int64_t signedValue = 0;
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(signedValue));
+	EXPECT_EQ(-1, signedValue);
 }
 
-TYPED_TEST(JsonReaderTest, ReadFixedTypeShouldReturnFalseWhenValueIsSkipped)
+TYPED_TEST(JsonReaderTest, ReadFixedTypeShouldReturnMismatch)
 {
-	this->PrepareReader("\"text\"", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
+	this->PrepareReader("\"text\"");
 	long long value = 42;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
 	EXPECT_EQ(42, value);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	EXPECT_FALSE(this->mJsonReader->IsEnd());
 }
 
 TYPED_TEST(JsonReaderTest, ReadUInt64ShouldThrowExceptionWhenEmptyJson)
@@ -597,26 +544,15 @@ TYPED_TEST(JsonReaderTest, ReadFloat)
 	EXPECT_FLOAT_EQ(3.14f, value);
 }
 
-TYPED_TEST(JsonReaderTest, ReadFloatShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadFloatShouldReturnMismatchWhenMismatchedTypes)
 {
-	for (const auto *testJson : { "\"123\"", "false", "{ }", "[ 123 ]" })
+	for (const auto *testJson : { "\"123\"", "false", "true", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		float value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		float value = 7.f;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7.f, value);
 	}
-}
-
-TYPED_TEST(JsonReaderTest, ReadFloatShouldSkipValueWhenMismatchedTypes)
-{
-	float value;
-	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
 }
 
 TYPED_TEST(JsonReaderTest, ReadFloatShouldThrowExceptionWhenEmptyJson)
@@ -657,35 +593,25 @@ TYPED_TEST(JsonReaderTest, ReadDoubleShouldUseDotInCommaLocale)
 }
 #endif
 
-TYPED_TEST(JsonReaderTest, ReadDoubleShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadDoubleShouldReturnMismatchWhenMismatchedTypes)
 {
-	for (const auto *testJson : { "\"123\"", "false", "{ }", "[ 123 ]" })
+	for (const auto *testJson : { "\"123\"", "false", "true", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		double value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		double value = 7.0;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_DOUBLE_EQ(7.0, value);
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadDoubleShouldSkipValueWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadDoubleShouldReturnOverflowWithoutConsuming)
 {
-	double value;
-	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
-}
-
-TYPED_TEST(JsonReaderTest, ReadDoubleShouldSkipValueWhenOverflow)
-{
-	this->PrepareReader("1e400", BitSerializer::OverflowNumberPolicy::Skip);
+	this->PrepareReader("1e400");
 	double value = 42.0;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
 	EXPECT_DOUBLE_EQ(42.0, value);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
+	EXPECT_FALSE(this->mJsonReader->IsEnd());
 }
 
 TYPED_TEST(JsonReaderTest, ReadDoubleShouldThrowExceptionWhenEmptyJson)
@@ -732,17 +658,15 @@ TYPED_TEST(JsonReaderTest, ReadNumber)
 	EXPECT_EQ(std::numeric_limits<int32_t>::max(), intValue);
 }
 
-TYPED_TEST(JsonReaderTest, ReadIntegerShouldThrowExceptionWhenNumberIsFloat)
+TYPED_TEST(JsonReaderTest, ReadIntegerShouldReturnMismatchWhenNumberIsFloat)
 {
 	for (const auto *testJson : { "1e5", "1E5", "1.0" })
 	{
 		this->PrepareReader(testJson);
-		int32_t value{};
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(value);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		int32_t value = 7;
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(7, value);
+		EXPECT_FALSE(this->mJsonReader->IsEnd());
 	}
 }
 
@@ -782,14 +706,13 @@ TYPED_TEST(JsonReaderTest, ReadNumberShouldThrowExceptionWhenMalformed)
 	expectParsingError("1.2.3", 3, doubleValue);
 }
 
-TYPED_TEST(JsonReaderTest, ReadNumberShouldThrowExceptionWhenTooLong)
+TYPED_TEST(JsonReaderTest, ReadNumberShouldReturnOverflowWhenTooLong)
 {
 	this->PrepareReader(std::string(100, '9'));
-	int32_t value{};
-	const BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-		this->mJsonReader->ReadValue(value);
-	});
-	EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
+	int32_t value = 7;
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mJsonReader->ReadValue(value));
+	EXPECT_EQ(7, value);
+	EXPECT_FALSE(this->mJsonReader->IsEnd());
 }
 
 TYPED_TEST(JsonReaderTest, ReadNumberAtChunkBoundary)
@@ -888,26 +811,14 @@ TYPED_TEST(JsonReaderTest, ReadUnescapedStringDirectlyToStdString)
 	EXPECT_EQ("plain text", actualStr);
 }
 
-TYPED_TEST(JsonReaderTest, ReadStringDirectlyToStdStringShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadStringDirectlyToStdStringShouldReturnMismatchWhenMismatchedTypes)
 {
 	std::string actualStr = "stale value";
 	this->PrepareReader("true");
 
-	const BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-		this->mJsonReader->ReadValue(actualStr);
-	});
-	EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(actualStr));
 	EXPECT_EQ("stale value", actualStr);
-}
-
-TYPED_TEST(JsonReaderTest, ReadStringDirectlyToStdStringShouldSkipValueWhenMismatchedTypes)
-{
-	std::string actualStr = "stale value";
-	this->PrepareReader("[true]", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(actualStr));
-	EXPECT_EQ("stale value", actualStr);
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	EXPECT_FALSE(this->mJsonReader->IsEnd());
 }
 
 TYPED_TEST(JsonReaderTest, ReadStringWithUnicodeEscape)
@@ -1266,26 +1177,25 @@ TYPED_TEST(JsonReaderTest, ReadStringShouldThrowExceptionWhenEmptyJson)
 	EXPECT_STREQ("Parsing error: No more values to read", ex.what());
 }
 
-TYPED_TEST(JsonReaderTest, ReadStringShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadStringShouldReturnMismatchWhenMismatchedTypes)
 {
-	for (const auto *testJson : { "123", "false", "{ }", "[ 123 ]" })
+	for (const auto *testJson : { "123", "false", "true", "{ }", "[ 123 ]" })
 	{
 		this->PrepareReader(testJson);
-		std::string_view actualStr;
-		BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
-			this->mJsonReader->ReadValue(actualStr);
-		});
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		std::string_view actualStr = "stale";
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->ReadValue(actualStr));
+		EXPECT_EQ("stale", actualStr);
+		EXPECT_FALSE(this->mJsonReader->IsEnd());
 	}
 }
 
-TYPED_TEST(JsonReaderTest, ReadStringShouldSkipValueWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, ReadStringShouldReturnNullForNull)
 {
-	this->PrepareReader("true", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	std::string_view actualStr;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->ReadValue(actualStr));
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	this->PrepareReader("null");
+	std::string_view actualStr = "stale";
+	EXPECT_EQ(BitSerializer::SerializationResult::Null, this->mJsonReader->ReadValue(actualStr));
+	EXPECT_EQ("stale", actualStr);
+	EXPECT_TRUE(this->mJsonReader->IsEnd());
 }
 
 //-----------------------------------------------------------------------------
@@ -1435,22 +1345,22 @@ TYPED_TEST(JsonReaderTest, OpenArrayShouldThrowExceptionWhenEmptyJson)
 	EXPECT_STREQ("Parsing error: No more values to read", ex.what());
 }
 
-TYPED_TEST(JsonReaderTest, OpenArrayShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, OpenArrayShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "true", "3.14", "{ }" })
 	{
 		this->PrepareReader(testJson);
-		BitSerializer::SerializationException ex1 = GTestExpectException<BitSerializer::SerializationException>(&BitSerializer::Json::Detail::IJsonReader::OpenArray, this->mJsonReader);
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex1.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex1.what());
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->OpenArray());
+		EXPECT_EQ(0U, this->mJsonReader->GetPosition());
 	}
 }
 
-TYPED_TEST(JsonReaderTest, OpenArrayShouldSkipValueWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, OpenArrayShouldReturnMismatchWithoutConsuming)
 {
-	this->PrepareReader(R"({"key": "value"})", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->OpenArray());
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	this->PrepareReader(R"({"key": "value"})");
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->OpenArray());
+	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
 }
 
 TYPED_TEST(JsonReaderTest, CloseArrayShouldSkipRemainingElements)
@@ -1702,22 +1612,22 @@ TYPED_TEST(JsonReaderTest, OpenObjectShouldThrowExceptionEmptyJson)
 	EXPECT_STREQ("Parsing error: No more values to read", ex.what());
 }
 
-TYPED_TEST(JsonReaderTest, OpenObjectShouldThrowExceptionWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, OpenObjectShouldReturnMismatchWhenMismatchedTypes)
 {
 	for (const auto *testJson : { "true", "3.14", "[ ]" })
 	{
 		this->PrepareReader(testJson);
-		BitSerializer::SerializationException ex1 = GTestExpectException<BitSerializer::SerializationException>(&BitSerializer::Json::Detail::IJsonReader::OpenObject, this->mJsonReader);
-		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex1.GetErrorCode());
-		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex1.what());
+		EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->OpenObject());
+		EXPECT_EQ(0U, this->mJsonReader->GetPosition());
 	}
 }
 
-TYPED_TEST(JsonReaderTest, OpenObjectShouldSkipValueWhenMismatchedTypes)
+TYPED_TEST(JsonReaderTest, OpenObjectShouldReturnMismatchWithoutConsuming)
 {
-	this->PrepareReader(R"([1,2,3])", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mJsonReader->OpenObject());
-	EXPECT_TRUE(this->mJsonReader->IsEnd()) << "Value should be skipped";
+	this->PrepareReader(R"([1,2,3])");
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mJsonReader->OpenObject());
+	EXPECT_EQ(0U, this->mJsonReader->GetPosition());
+	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
 }
 
 TYPED_TEST(JsonReaderTest, OpenObjectKeyShouldThrowExceptionWhenInvalidKey)

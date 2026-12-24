@@ -20,14 +20,14 @@ namespace BitSerializer::Json::Detail
 		: ArchiveScope<SerializeMode::Load>(serializationContext)
 		// Kept as a raw pointer (make_unique + release) on purpose: the std::unique_ptr version
 		// caused a measurable MSVC codegen regression in this hot load path.
-		, mJsonReader(std::make_unique<JsonStringReader<TFormat>>(inputData, serializationContext.GetOptions()).release())
+		, mJsonReader(std::make_unique<JsonStringReader<TFormat>>(inputData).release())
 	{ }
 
 	template <ArchiveType TFormat>
 	JsonReadRootScope<TFormat>::JsonReadRootScope(std::istream& inputStream, SerializationContext& serializationContext)
 		: ArchiveScope<SerializeMode::Load>(serializationContext)
 		// Raw pointer on purpose (see the note in the constructor above).
-		, mJsonReader(std::make_unique<JsonStreamReader<TFormat>>(inputStream, serializationContext.GetOptions()).release())
+		, mJsonReader(std::make_unique<JsonStreamReader<TFormat>>(inputStream).release())
 	{ }
 
 	template <ArchiveType TFormat>

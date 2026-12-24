@@ -26,7 +26,7 @@ namespace BitSerializer
 			return archive.SerializeValue(std::forward<TKey>(key), value);
 		}
 		else {
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -40,7 +40,7 @@ namespace BitSerializer
 			return archive.SerializeValue(value);
 		}
 		else {
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -110,7 +110,7 @@ namespace BitSerializer
 			return archive.SerializeValue(std::forward<TKey>(key), value);
 		}
 		else {
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -124,7 +124,7 @@ namespace BitSerializer
 			return archive.SerializeValue(value);
 		}
 		else {
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -599,7 +599,7 @@ namespace BitSerializer
 				if constexpr (hasBinaryWithKeySupport && isBinaryContainer)
 				{
 					auto binaryScope = archive.OpenBinaryScope(key, arraySize);
-					if (binaryScope.GetResult() != SerializationResult::Skipped)
+					if (binaryScope.GetResult() != SerializationResult::Mismatch)
 					{
 						if (binaryScope)
 						{
@@ -618,13 +618,13 @@ namespace BitSerializer
 				}
 				else
 				{
-					return SerializationResult::Skipped;
+					return SerializationResult::Mismatch;
 				}
 			}
 		}
 		else
 		{
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -705,7 +705,7 @@ namespace BitSerializer
 				if constexpr (hasBinarySupport && isBinaryContainer)
 				{
 					auto binaryScope = archive.OpenBinaryScope(arraySize);
-					if (binaryScope.GetResult() != SerializationResult::Skipped)
+					if (binaryScope.GetResult() != SerializationResult::Mismatch)
 					{
 						if (binaryScope)
 						{
@@ -724,13 +724,13 @@ namespace BitSerializer
 				}
 				else
 				{
-					return SerializationResult::Skipped;
+					return SerializationResult::Mismatch;
 				}
 			}
 		}
 		else
 		{
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -771,7 +771,7 @@ namespace BitSerializer
 		}
 		else
 		{
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -830,7 +830,7 @@ namespace BitSerializer
 		if constexpr (hasBinaryWithKeySupport && isBinaryArray)
 		{
 			auto binaryScope = archive.OpenBinaryScope(key, ArraySize);
-			if (binaryScope.GetResult() != SerializationResult::Skipped)
+			if (binaryScope.GetResult() != SerializationResult::Mismatch)
 			{
 				if (binaryScope) {
 					return Detail::SerializeFixedSizeArray(binaryScope, std::begin(cont), std::end(cont));
@@ -848,7 +848,7 @@ namespace BitSerializer
 		}
 		else
 		{
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 
@@ -864,7 +864,7 @@ namespace BitSerializer
 		if constexpr (hasBinarySupport && isBinaryArray)
 		{
 			auto binaryScope = archive.OpenBinaryScope(ArraySize);
-			if (binaryScope.GetResult() != SerializationResult::Skipped)
+			if (binaryScope.GetResult() != SerializationResult::Mismatch)
 			{
 				if (binaryScope) {
 					return Detail::SerializeFixedSizeArray(binaryScope, std::begin(cont), std::end(cont));
@@ -882,7 +882,7 @@ namespace BitSerializer
 		}
 		else
 		{
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 

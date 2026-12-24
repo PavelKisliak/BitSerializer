@@ -4,6 +4,9 @@
 *******************************************************************************/
 #pragma once
 #include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
 #include "gtest/gtest.h"
 #include "json/readers/json_string_readers.h"
 #include "json/readers/json_stream_readers.h"
@@ -13,44 +16,38 @@ template <class TReader>
 class JsonReaderTest : public ::testing::Test
 {
 public:
-	void PrepareReader(std::string testJson,
-		BitSerializer::OverflowNumberPolicy overflowNumberPolicy = BitSerializer::OverflowNumberPolicy::ThrowError,
-		BitSerializer::MismatchedTypesPolicy mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::ThrowError)
+	void PrepareReader(std::string testJson)
 	{
 		mTestJson = std::move(testJson);
-		mSerializationOptions.overflowNumberPolicy = overflowNumberPolicy;
-		mSerializationOptions.mismatchedTypesPolicy = mismatchedTypesPolicy;
 		if constexpr (TReader::is_stream_based)
 		{
 			mInputStream = std::make_optional<std::istringstream>(mTestJson);
-			mJsonReader = std::make_shared<TReader>(mInputStream.value(), mSerializationOptions);
+			mJsonReader = std::make_shared<TReader>(mInputStream.value());
 		}
 		else
 		{
-			mJsonReader = std::make_shared<TReader>(mTestJson, mSerializationOptions);
+			mJsonReader = std::make_shared<TReader>(mTestJson);
 		}
 	}
 
-	void PrepareStreamReader(std::string sourceData, BitSerializer::SerializationOptions options = {})
+	void PrepareStreamReader(std::string sourceData)
 	{
-		mSerializationOptions = options;
 		mInputStream = std::make_optional<std::istringstream>(std::move(sourceData));
-		mJsonReader = std::make_shared<TReader>(mInputStream.value(), mSerializationOptions);
+		mJsonReader = std::make_shared<TReader>(mInputStream.value());
 	}
 
 	template <BitSerializer::ArchiveType TFormat>
 	void PrepareReaderWithFeaturesImpl(std::string testJson)
 	{
 		mTestJson = std::move(testJson);
-		mSerializationOptions = {};
 		if constexpr (TReader::is_stream_based)
 		{
 			mInputStream = std::make_optional<std::istringstream>(mTestJson);
-			mJsonReader = std::make_shared<BitSerializer::Json::Detail::JsonStreamReader<TFormat>>(mInputStream.value(), mSerializationOptions);
+			mJsonReader = std::make_shared<BitSerializer::Json::Detail::JsonStreamReader<TFormat>>(mInputStream.value());
 		}
 		else
 		{
-			mJsonReader = std::make_shared<BitSerializer::Json::Detail::JsonStringReader<TFormat>>(mTestJson, mSerializationOptions);
+			mJsonReader = std::make_shared<BitSerializer::Json::Detail::JsonStringReader<TFormat>>(mTestJson);
 		}
 	}
 
@@ -91,7 +88,6 @@ public:
 
 protected:
 	std::string mTestJson;
-	BitSerializer::SerializationOptions mSerializationOptions;
 	std::shared_ptr<BitSerializer::Json::Detail::IJsonReader> mJsonReader;
 	std::optional<std::istringstream> mInputStream;
 };

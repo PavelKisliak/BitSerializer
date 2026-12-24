@@ -692,7 +692,7 @@ TEST(RapidYamlArchive, ShouldReturnSerializationStatuses)
 	EXPECT_EQ(7, intValue);
 	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("c", intValue));
 	EXPECT_EQ(5, intValue);
-	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("arr", intValue));
+	EXPECT_EQ(SerializationResult::Mismatch, rootScope.SerializeValue("arr", intValue));
 	EXPECT_EQ(5, intValue);
 
 	std::string stringValue = "old";
@@ -700,7 +700,7 @@ TEST(RapidYamlArchive, ShouldReturnSerializationStatuses)
 	EXPECT_EQ("old", stringValue);
 	EXPECT_EQ(SerializationResult::Value, Serialize(rootScope, "b", stringValue));
 	EXPECT_EQ("next", stringValue);
-	EXPECT_EQ(SerializationResult::Skipped, Serialize(rootScope, "arr", stringValue));
+	EXPECT_EQ(SerializationResult::Mismatch, Serialize(rootScope, "arr", stringValue));
 
 	std::nullptr_t nullValue = nullptr;
 	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("a", nullValue));
@@ -716,7 +716,7 @@ TEST(RapidYamlArchive, ShouldReturnSerializationStatuses)
 
 	auto mismatchScope = rootScope.OpenObjectScope("c", 0);
 	EXPECT_FALSE(mismatchScope.IsOpened());
-	EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+	EXPECT_EQ(SerializationResult::Mismatch, mismatchScope.GetResult());
 
 	auto nestedScope = rootScope.OpenObjectScope("nested", 0);
 	EXPECT_TRUE(nestedScope.IsOpened());
@@ -809,14 +809,14 @@ TEST(RapidYamlArchive, ShouldReturnRootStatuses)
 		YamlArchive::input_archive_type archive(yaml, context);
 		auto objectScope = archive.OpenObjectScope(0);
 		EXPECT_FALSE(objectScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, objectScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, objectScope.GetResult());
 	}
 	{
 		const std::string yaml = "5\n";
 		YamlArchive::input_archive_type archive(yaml, context);
 		auto arrayScope = archive.OpenArrayScope(0);
 		EXPECT_FALSE(arrayScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, arrayScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, arrayScope.GetResult());
 	}
 }
 
@@ -833,19 +833,19 @@ TEST(RapidYamlArchive, ShouldHandleEmptyAndInvalidRoot)
 		YamlArchive::input_archive_type objectArchive(yaml, context);
 		auto objectScope = objectArchive.OpenObjectScope(0);
 		EXPECT_FALSE(objectScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, objectScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, objectScope.GetResult());
 
 		YamlArchive::input_archive_type arrayArchive(yaml, context);
 		auto arrayScope = arrayArchive.OpenArrayScope(0);
 		EXPECT_FALSE(arrayScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, arrayScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, arrayScope.GetResult());
 	}
 	{
 		const std::string yaml = "---";
 		YamlArchive::input_archive_type objectArchive(yaml, context);
 		auto objectScope = objectArchive.OpenObjectScope(0);
 		EXPECT_FALSE(objectScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, objectScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, objectScope.GetResult());
 
 		YamlArchive::input_archive_type arrayArchive(yaml, context);
 		auto arrayScope = arrayArchive.OpenArrayScope(0);

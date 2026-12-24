@@ -2,6 +2,7 @@
 * Copyright (C) 2018-2026 by Pavel Kisliak                                     *
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
+#include <cstdlib>
 #include "testing_tools/common_test_methods.h"
 #include "testing_tools/string_like_test_types.h"
 #include "testing_tools/common_xml_test_methods.h"
@@ -784,9 +785,9 @@ TEST(PugiXmlArchive, ShouldReturnSerializationStatuses)
 	EXPECT_EQ(SerializationResult::Null, rootScope.SerializeValue("space", intValue));
 	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("text", intValue));
 	EXPECT_EQ(5, intValue);
-	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("textInvalid", intValue));
+	EXPECT_EQ(SerializationResult::Mismatch, rootScope.SerializeValue("textInvalid", intValue));
 	EXPECT_EQ(5, intValue);
-	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("nested", intValue));
+	EXPECT_EQ(SerializationResult::Mismatch, rootScope.SerializeValue("nested", intValue));
 
 	std::string stringValue = "old";
 	EXPECT_EQ(SerializationResult::Null, Serialize(rootScope, "empty", stringValue));
@@ -796,7 +797,7 @@ TEST(PugiXmlArchive, ShouldReturnSerializationStatuses)
 
 	std::nullptr_t nullValue = nullptr;
 	EXPECT_EQ(SerializationResult::Value, rootScope.SerializeValue("nullField", nullValue));
-	EXPECT_EQ(SerializationResult::Skipped, rootScope.SerializeValue("nested", nullValue));
+	EXPECT_EQ(SerializationResult::Mismatch, rootScope.SerializeValue("nested", nullValue));
 	EXPECT_EQ(SerializationResult::Absent, rootScope.SerializeValue("missing", nullValue));
 }
 
@@ -828,7 +829,7 @@ TEST(PugiXmlArchive, ShouldReturnStatusFromNestedScopeOpen)
 
 	auto textScope = rootScope.OpenObjectScope("textNode", 0);
 	EXPECT_FALSE(textScope.IsOpened());
-	EXPECT_EQ(SerializationResult::Skipped, textScope.GetResult());
+	EXPECT_EQ(SerializationResult::Mismatch, textScope.GetResult());
 
 	auto nestedScope = rootScope.OpenObjectScope("nested", 0);
 	EXPECT_TRUE(nestedScope.IsOpened());
@@ -928,6 +929,62 @@ TEST(PugiXmlArchive, ShouldReturnSaveStatuses)
 	}
 	archive.Finalize();
 	EXPECT_FALSE(output.empty());
+}
+
+namespace
+{
+	void* FailPugiXmlAllocation(size_t) noexcept
+	{
+		return nullptr;
+	}
+
+	void FreePugiXmlAllocation(void* ptr) noexcept
+	{
+		std::free(ptr);
+	}
+
+	class ScopedPugiXmlAllocationFailure
+	{
+	public:
+		ScopedPugiXmlAllocationFailure() noexcept
+			: mPrevAllocate(pugi::get_memory_allocation_function())
+			, mPrevDeallocate(pugi::get_memory_deallocation_function())
+		{
+			pugi::set_memory_management_functions(FailPugiXmlAllocation, FreePugiXmlAllocation);
+		}
+
+		~ScopedPugiXmlAllocationFailure()
+		{
+			pugi::set_memory_management_functions(mPrevAllocate, mPrevDeallocate);
+		}
+
+	private:
+		pugi::allocation_function mPrevAllocate;
+		pugi::deallocation_function mPrevDeallocate;
+	};
+}
+
+TEST(PugiXmlArchive, ShouldThrowWhenRootNodeCreationFails)
+{
+	std::string output;
+	BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+	XmlArchive::output_archive_type archive(output, context);
+	{
+		// pugixml accepts arbitrary names; force an allocation failure to exercise
+		// the save-side DOM creation failure handling.
+		ScopedPugiXmlAllocationFailure allocationFailure;
+
+		const auto objectEx = GTestExpectException<BitSerializer::SerializationException>([&] {
+			(void)archive.OpenObjectScope(0);
+		});
+		EXPECT_EQ(BitSerializer::SerializationErrorCode::InputOutputError, objectEx.GetErrorCode());
+
+		const auto arrayEx = GTestExpectException<BitSerializer::SerializationException>([&] {
+			(void)archive.OpenArrayScope(0);
+		});
+		EXPECT_EQ(BitSerializer::SerializationErrorCode::InputOutputError, arrayEx.GetErrorCode());
+	}
 }
 
 //-----------------------------------------------------------------------------

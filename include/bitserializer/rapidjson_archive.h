@@ -129,7 +129,7 @@ protected:
 		}
 
 		HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-		return SerializationResult::Skipped;
+		return SerializationResult::Mismatch;
 	}
 
 	SerializationResult LoadValue(const RapidJsonNode& jsonValue, string_view_type& value, const SerializationOptions& serializationOptions)
@@ -142,7 +142,7 @@ protected:
 		if (!jsonValue.IsString())
 		{
 			HandleMismatchedTypesPolicy(serializationOptions.mismatchedTypesPolicy);
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 
 		value = string_view_type(jsonValue.GetString(), jsonValue.GetStringLength());
@@ -279,7 +279,7 @@ public:
 				return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 			}
 			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
+			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Mismatch>{}, mAllocator, this->GetContext());
 		}
 		else
 		{
@@ -301,7 +301,7 @@ public:
 				return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 			}
 			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
+			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Mismatch>{}, mAllocator, this->GetContext());
 		}
 		else
 		{
@@ -468,7 +468,7 @@ public:
 					return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 				}
 				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
+				return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Mismatch>{}, mAllocator, this->GetContext());
 			}
 			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Absent>{}, mAllocator, this->GetContext());
 		}
@@ -495,7 +495,7 @@ public:
 					return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
 				}
 				RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-				return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Skipped>{}, mAllocator, this->GetContext());
+				return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Mismatch>{}, mAllocator, this->GetContext());
 			}
 			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Absent>{}, mAllocator, this->GetContext());
 		}
@@ -726,7 +726,7 @@ public:
 				return RapidJsonArrayScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Null>{}, mRootJson.GetAllocator(), this->GetContext());
 			}
 			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-			return RapidJsonArrayScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Skipped>{}, mRootJson.GetAllocator(), this->GetContext());
+			return RapidJsonArrayScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Mismatch>{}, mRootJson.GetAllocator(), this->GetContext());
 		}
 		else
 		{
@@ -750,7 +750,7 @@ public:
 				return RapidJsonObjectScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Null>{}, mRootJson.GetAllocator(), this->GetContext());
 			}
 			RapidJsonScopeBase<TEncoding>::HandleMismatchedTypesPolicy(this->GetContext().GetOptions().mismatchedTypesPolicy);
-			return RapidJsonObjectScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Skipped>{}, mRootJson.GetAllocator(), this->GetContext());
+			return RapidJsonObjectScope<TMode, TEncoding, allocator_type>(ScopeUnopened<SerializationResult::Mismatch>{}, mRootJson.GetAllocator(), this->GetContext());
 		}
 		else
 		{

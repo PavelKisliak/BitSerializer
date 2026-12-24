@@ -58,7 +58,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonNilToNu
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(nilValue));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(nilValue));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -115,7 +115,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBooleanWhenPolicyIsSkip)
 {
 	this->PrepareReader("\xC3", BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -454,7 +454,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt32WhenPolicyIsSkip)
 	this->PrepareReader({ '\xD2', '\x80', '\x00', '\x00', '\x00' },
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -470,7 +470,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipInt16OverflowWhenPolicyIsSkip)
 {
 	this->PrepareReader({ '\xD2', '\x80', '\x00', '\x00', '\x00' }, BitSerializer::OverflowNumberPolicy::Skip);
 	int16_t shortInt = 0x1020;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(shortInt));
+	EXPECT_EQ(BitSerializer::SerializationResult::Overflow, this->mMsgPackReader->ReadValue(shortInt));
 	EXPECT_EQ(0x1020, shortInt);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -527,7 +527,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFloatWhenPolicyIsSkip)
 	this->PrepareReader("\xCA\x40\x48\xF5\xC3",
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -544,7 +544,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipDoubleWhenPolicyIsSkip)
 	this->PrepareReader("\xCB\x40\x09\x21\xFB\x54\x52\x45\x50",
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -558,7 +558,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonFloatVa
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -571,7 +571,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonDoubleV
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(value));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -660,7 +660,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipStringWhenPolicyIsSkip)
 	this->PrepareReader(std::string({ '\xD9', '\xFF' }) + testStr,
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -733,7 +733,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadArraySizeF
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadArraySize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadArraySize(size));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -749,7 +749,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedArrayWhenPolicyIsSkip)
 	this->PrepareReader(MakeStringFromSequence(0b10010010, '\xC2', '\xC3'),
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -849,7 +849,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadBinarySize
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadBinarySize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadBinarySize(size));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -865,7 +865,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipBinaryArrayWhenPolicyIsSkip)
 	this->PrepareReader({ '\xC4', '\x03', '\x01', '\x02', '\x03' },
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -979,7 +979,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadMapSizeFro
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadMapSize(size));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadMapSize(size));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 
@@ -995,7 +995,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipFixedMapWhenPolicyIsSkip)
 	this->PrepareReader(MakeStringFromSequence(0b10000010, '\x01', '\x10', '\x02', '\x20'),
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	int wrongType = 0x70605040;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_EQ(0x70605040, wrongType);
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -1108,7 +1108,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipTimestampWhenPolicyIsSkip)
 	this->PrepareReader({ '\xD6', '\xFF', '\x10', '\x20', '\x30', '\x40' }, 
 		BitSerializer::OverflowNumberPolicy::ThrowError, BitSerializer::MismatchedTypesPolicy::Skip);
 	std::string_view wrongType;
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(wrongType));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(wrongType));
 	EXPECT_TRUE(wrongType.empty());
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd()) << "Value should be skipped";
 }
@@ -1122,7 +1122,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonTimesta
 
 	this->PrepareReader("\x01", BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(timestamp));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 
 	// Extension type family with a non-timestamp type code
@@ -1131,7 +1131,7 @@ TYPED_TEST(MsgPackReaderTest, ShouldApplyMismatchedTypesPolicyWhenReadNonTimesta
 
 	this->PrepareReader(std::string({ '\xD4', '\x01', '\x42' }), BitSerializer::OverflowNumberPolicy::ThrowError,
 		BitSerializer::MismatchedTypesPolicy::Skip);
-	EXPECT_EQ(BitSerializer::SerializationResult::Skipped, this->mMsgPackReader->ReadValue(timestamp));
+	EXPECT_EQ(BitSerializer::SerializationResult::Mismatch, this->mMsgPackReader->ReadValue(timestamp));
 	EXPECT_TRUE(this->mMsgPackReader->IsEnd());
 }
 

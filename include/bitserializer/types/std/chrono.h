@@ -30,8 +30,9 @@ namespace BitSerializer
 			}
 			else
 			{
-				if (Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
-					return SerializationResult::Skipped;
+				const auto result = Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				if (result != SerializationResult::Value) {
+					return result;
 				}
 				return archive.SerializeValue(std::forward<TKey>(key), timestamp);
 			}
@@ -76,8 +77,9 @@ namespace BitSerializer
 			}
 			else
 			{
-				if (Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
-					return SerializationResult::Skipped;
+				const auto result = Detail::ConvertByPolicy(tpValue, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				if (result != SerializationResult::Value) {
+					return result;
 				}
 				return archive.SerializeValue(timestamp);
 			}
@@ -122,8 +124,9 @@ namespace BitSerializer
 			}
 			else
 			{
-				if (Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
-					return SerializationResult::Skipped;
+				const auto result = Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				if (result != SerializationResult::Value) {
+					return result;
 				}
 				return archive.SerializeValue(std::forward<TKey>(key), timestamp);
 			}
@@ -168,8 +171,9 @@ namespace BitSerializer
 			}
 			else
 			{
-				if (Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy) != SerializationResult::Value) {
-					return SerializationResult::Skipped;
+				const auto result = Detail::ConvertByPolicy(value, timestamp, archive.GetOptions().mismatchedTypesPolicy, archive.GetOptions().overflowNumberPolicy);
+				if (result != SerializationResult::Value) {
+					return result;
 				}
 				return archive.SerializeValue(timestamp);
 			}

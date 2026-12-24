@@ -73,7 +73,7 @@ namespace BitSerializer
 	 *
 	 * @return `SerializationResult::Absent` when an empty value is omitted on saving
 	 * to a non-CSV archive, otherwise the status returned by the wrapped nullable
-	 * serializer (`Value`, `Null`, `Absent` or `Skipped`).
+	 * serializer (`Value`, `Null`, `Mismatch`, `Overflow` or `Absent`).
 	 */
 	template <class TArchive, class TKey, class TNullable>
 	SerializationResult Serialize(TArchive& archive, TKey&& key, OmitIfNull<TNullable> wrapper)

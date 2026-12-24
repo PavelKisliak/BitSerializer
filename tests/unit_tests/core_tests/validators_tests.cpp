@@ -50,7 +50,8 @@ namespace
 	{
 		EXPECT_FALSE(validator(value, SerializationResult::Absent).has_value());
 		EXPECT_FALSE(validator(value, SerializationResult::Null).has_value());
-		EXPECT_FALSE(validator(value, SerializationResult::Skipped).has_value());
+		EXPECT_FALSE(validator(value, SerializationResult::Mismatch).has_value());
+		EXPECT_FALSE(validator(value, SerializationResult::Overflow).has_value());
 	}
 }
 
@@ -82,16 +83,18 @@ TEST(ValidatorRequired, ShouldReturnErrorIfValueIsAbsent)
 	EXPECT_EQ("Value is required", result.value());
 }
 
-TEST(ValidatorRequired, ShouldReturnErrorIfValueIsSkipped)
+TEST(ValidatorRequired, ShouldReturnErrorIfValueIsMismatched)
 {
 	// Arrange
 	const auto validator = Validate::Required();
 
 	// Act
-	const auto result = validator(0, SerializationResult::Skipped);
+	const auto result = validator(0, SerializationResult::Mismatch);
+	const auto overflowResult = validator(0, SerializationResult::Overflow);
 
 	// Assert
 	ASSERT_TRUE(result.has_value());
+	ASSERT_TRUE(overflowResult.has_value());
 	EXPECT_EQ("Value is required", result.value());
 }
 
@@ -116,7 +119,8 @@ TEST(ValidatorRequired, ShouldCheckSerializationStatusForOptional)
 
 	// Act / Assert
 	EXPECT_TRUE(validator(emptyValue, SerializationResult::Absent).has_value());
-	EXPECT_TRUE(validator(emptyValue, SerializationResult::Skipped).has_value());
+	EXPECT_TRUE(validator(emptyValue, SerializationResult::Mismatch).has_value());
+	EXPECT_TRUE(validator(emptyValue, SerializationResult::Overflow).has_value());
 	EXPECT_FALSE(validator(emptyValue, SerializationResult::Null).has_value());
 	EXPECT_FALSE(validator(emptyValue, SerializationResult::Value).has_value());
 }
@@ -160,7 +164,7 @@ TEST(ValidatorNotNull, ShouldNotReturnErrorForValue)
 	EXPECT_FALSE(validator(std::optional<int>(10), SerializationResult::Value).has_value());
 }
 
-TEST(ValidatorNotNull, ShouldNotReturnErrorForAbsentAndSkipped)
+TEST(ValidatorNotNull, ShouldNotReturnErrorForAbsentAndNonValueStatuses)
 {
 	// Arrange
 	const auto validator = Validate::NotNull();
@@ -168,8 +172,10 @@ TEST(ValidatorNotNull, ShouldNotReturnErrorForAbsentAndSkipped)
 	// Act / Assert
 	EXPECT_FALSE(validator(0, SerializationResult::Absent).has_value());
 	EXPECT_FALSE(validator(std::optional<int>(), SerializationResult::Absent).has_value());
-	EXPECT_FALSE(validator(0, SerializationResult::Skipped).has_value());
-	EXPECT_FALSE(validator(std::optional<int>(), SerializationResult::Skipped).has_value());
+	EXPECT_FALSE(validator(0, SerializationResult::Mismatch).has_value());
+	EXPECT_FALSE(validator(std::optional<int>(), SerializationResult::Mismatch).has_value());
+	EXPECT_FALSE(validator(0, SerializationResult::Overflow).has_value());
+	EXPECT_FALSE(validator(std::optional<int>(), SerializationResult::Overflow).has_value());
 }
 
 TEST(ValidatorNotNull, ShouldReturnErrorForNull)

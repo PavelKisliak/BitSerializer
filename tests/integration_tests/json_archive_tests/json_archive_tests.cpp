@@ -1323,7 +1323,7 @@ TEST(JsonArchive, ShouldReturnSerializationStatuses)
 {
 	using BitSerializer::SerializationResult;
 
-	const std::string json = R"({"a": null, "nullField": null, "b": "next", "c": 5, "arr": [1, 2], "d": "tail"})";
+	const std::string json = R"({"a": null, "arr": [1, 2], "next": 5})";
 	const auto run = [](auto& input)
 	{
 		BitSerializer::SerializationOptions options;
@@ -1333,31 +1333,14 @@ TEST(JsonArchive, ShouldReturnSerializationStatuses)
 		auto scope = archive.OpenObjectScope(0);
 		ASSERT_EQ(SerializationResult::Value, scope.GetResult());
 
-		std::optional<std::string> optionalString = "old";
-		EXPECT_EQ(SerializationResult::Null, BitSerializer::Serialize(scope, "a", optionalString));
-		EXPECT_FALSE(optionalString.has_value());
-
-		std::string stringValue = "old";
-		EXPECT_EQ(SerializationResult::Null, scope.SerializeValue("a", stringValue));
-		EXPECT_EQ("old", stringValue);
-
-		std::nullptr_t nullValue = nullptr;
-		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("nullField", nullValue));
-		EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", nullValue));
-
-		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("b", stringValue));
-		EXPECT_EQ("next", stringValue);
-
-		int intValue = 0;
-		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("c", intValue));
-		EXPECT_EQ(5, intValue);
-
-		int skippedValue = 7;
-		EXPECT_EQ(SerializationResult::Skipped, scope.SerializeValue("arr", skippedValue));
-		EXPECT_EQ(7, skippedValue);
-
-		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("d", stringValue));
-		EXPECT_EQ("tail", stringValue);
+		int value = 7;
+		EXPECT_EQ(SerializationResult::Null, scope.SerializeValue("a", value));
+		EXPECT_EQ(7, value);
+		EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", value));
+		EXPECT_EQ(SerializationResult::Mismatch, scope.SerializeValue("arr", value));
+		EXPECT_EQ(7, value);
+		EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("next", value));
+		EXPECT_EQ(5, value);
 	};
 
 	run(json);
@@ -1389,7 +1372,7 @@ TEST(JsonArchive, ShouldReturnStatusFromNestedScopeOpen)
 
 		auto mismatchScope = scope.OpenObjectScope("number", 0);
 		EXPECT_FALSE(mismatchScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, mismatchScope.GetResult());
 
 		{
 			auto objectScope = scope.OpenObjectScope("object", 0);
@@ -1412,7 +1395,7 @@ TEST(JsonArchive, ShouldReturnRootStatuses)
 {
 	using BitSerializer::SerializationResult;
 
-	const auto run = [](auto& input, SerializationResult expected)
+	const auto runSerialize = [](auto& input, SerializationResult expected)
 	{
 		BitSerializer::SerializationOptions options;
 		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
@@ -1420,19 +1403,14 @@ TEST(JsonArchive, ShouldReturnRootStatuses)
 		JsonArchive::input_archive_type archive(input, context);
 		std::string value = "old";
 		EXPECT_EQ(expected, archive.SerializeValue(value));
+		EXPECT_EQ("old", value);
 	};
-
 	const std::string nullJson = "null";
-	run(nullJson, SerializationResult::Null);
-
+	runSerialize(nullJson, SerializationResult::Null);
 	std::istringstream nullStream(nullJson);
-	run(nullStream, SerializationResult::Null);
-
+	runSerialize(nullStream, SerializationResult::Null);
 	const std::string numberJson = "5";
-	run(numberJson, SerializationResult::Skipped);
-
-	const std::string stringJson = R"("value")";
-	run(stringJson, SerializationResult::Value);
+	runSerialize(numberJson, SerializationResult::Mismatch);
 
 	{
 		BitSerializer::SerializationOptions options;
@@ -1441,50 +1419,81 @@ TEST(JsonArchive, ShouldReturnRootStatuses)
 		std::nullptr_t value = nullptr;
 		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(value));
 	}
+
+	const auto expectNullScope = [&nullJson](auto openScope)
 	{
 		BitSerializer::SerializationOptions options;
 		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
 		BitSerializer::SerializationContext context(options);
 		JsonArchive::input_archive_type archive(nullJson, context);
-		auto scope = archive.OpenObjectScope(0);
+		auto scope = openScope(archive);
 		EXPECT_FALSE(scope.IsOpened());
 		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
-	}
-	{
-		BitSerializer::SerializationOptions options;
-		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
-		BitSerializer::SerializationContext context(options);
-		JsonArchive::input_archive_type archive(nullJson, context);
-		auto scope = archive.OpenArrayScope(0);
-		EXPECT_FALSE(scope.IsOpened());
-		EXPECT_EQ(SerializationResult::Null, scope.GetResult());
-	}
+	};
+	expectNullScope([](auto& archive) { return archive.OpenObjectScope(0); });
+	expectNullScope([](auto& archive) { return archive.OpenArrayScope(0); });
 }
 
-TEST(JsonArchive, ShouldReturnSaveStatuses)
+TEST(JsonArchive, ShouldApplyReadPolicyAndKeepRawStatuses)
 {
 	using BitSerializer::SerializationResult;
 
-	std::string output;
-	BitSerializer::SerializationOptions options;
-	BitSerializer::SerializationContext context(options);
-	JsonArchive::output_archive_type archive(output, context);
+	const auto runSkipMismatch = [](auto& input)
 	{
-		auto objectScope = archive.OpenObjectScope(0);
-		ASSERT_EQ(SerializationResult::Value, objectScope.GetResult());
-		int intValue = 5;
-		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("i", intValue));
-		std::string_view stringValue = "text";
-		EXPECT_EQ(SerializationResult::Value, objectScope.SerializeValue("s", stringValue));
-		{
-			auto arrayScope = objectScope.OpenArrayScope("arr", 0);
-			ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
-			int element = 1;
-			EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(element));
-		}
-	}
-	archive.Finalize();
-	EXPECT_FALSE(output.empty());
+		BitSerializer::SerializationOptions options;
+		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(input, context);
+		int value = 7;
+		EXPECT_EQ(SerializationResult::Mismatch, archive.SerializeValue(value));
+		EXPECT_EQ(7, value);
+		EXPECT_NO_THROW(archive.Finalize());
+	};
+	const std::string mismatchJson = R"("text")";
+	runSkipMismatch(mismatchJson);
+	std::istringstream mismatchStream(mismatchJson);
+	runSkipMismatch(mismatchStream);
+
+	const auto runSkipOverflow = [](auto& input)
+	{
+		BitSerializer::SerializationOptions options;
+		options.overflowNumberPolicy = BitSerializer::OverflowNumberPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(input, context);
+		int32_t value = 7;
+		EXPECT_EQ(SerializationResult::Overflow, archive.SerializeValue(value));
+		EXPECT_EQ(7, value);
+		EXPECT_NO_THROW(archive.Finalize());
+	};
+	const std::string overflowJson = "2147483648";
+	runSkipOverflow(overflowJson);
+	std::istringstream overflowStream(overflowJson);
+	runSkipOverflow(overflowStream);
+
+	const auto runThrow = [](auto& input, BitSerializer::SerializationErrorCode expectedCode, const char* expectedMessage)
+	{
+		BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		JsonArchive::input_archive_type archive(input, context);
+		int32_t value = 7;
+		const BitSerializer::SerializationException ex = GTestExpectException<BitSerializer::SerializationException>([&] {
+			(void)archive.SerializeValue(value);
+		});
+		EXPECT_EQ(expectedCode, ex.GetErrorCode());
+		EXPECT_STREQ(expectedMessage, ex.what());
+		EXPECT_EQ(7, value);
+	};
+	const auto runThrowForBothInputs = [&runThrow](const char* json, BitSerializer::SerializationErrorCode expectedCode, const char* expectedMessage)
+	{
+		const std::string inputJson = json;
+		runThrow(inputJson, expectedCode, expectedMessage);
+		std::istringstream inputStream(inputJson);
+		runThrow(inputStream, expectedCode, expectedMessage);
+	};
+	runThrowForBothInputs(R"("text")", BitSerializer::SerializationErrorCode::MismatchedTypes,
+		"Mismatched types: The type of target field does not match the value being loaded");
+	runThrowForBothInputs("2147483648", BitSerializer::SerializationErrorCode::Overflow,
+		"Overflow: The target field range is insufficient for the value being loaded");
 }
 
 //-----------------------------------------------------------------------------

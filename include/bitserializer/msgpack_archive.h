@@ -703,7 +703,7 @@ public:
 		if (result == SerializationResult::Null) {
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 	[[nodiscard]] MsgPackReadObjectScope OpenObjectScope(size_t);
@@ -725,7 +725,7 @@ public:
 			if (result == SerializationResult::Null) {
 				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 			}
-			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+			return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 		}
 		if (valueType == ValueType::Nil)
 		{
@@ -733,7 +733,7 @@ public:
 			++mIndex;
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 private:
@@ -865,7 +865,7 @@ public:
 			if (result == SerializationResult::Null) {
 				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 			}
-			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+			return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 		}
 		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
@@ -884,7 +884,7 @@ public:
 			if (result == SerializationResult::Null) {
 				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 			}
-			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+			return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 		}
 		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
@@ -908,7 +908,7 @@ public:
 				if (result == SerializationResult::Null) {
 					return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 				}
-				return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+				return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 			}
 			if (valueType == ValueType::Nil)
 			{
@@ -916,7 +916,7 @@ public:
 				OnFinishChildScope();
 				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 			}
-			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+			return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 		}
 		return {ScopeUnopened<SerializationResult::Absent>{}, GetContext()};
 	}
@@ -1027,7 +1027,7 @@ inline MsgPackReadObjectScope MsgPackReadArrayScope::OpenObjectScope(size_t)
 	if (result == SerializationResult::Null) {
 		return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 	}
-	return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+	return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 }
 
 
@@ -1066,7 +1066,7 @@ public:
 		if (result == SerializationResult::Null) {
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 	[[nodiscard]] MsgPackReadObjectScope OpenObjectScope(size_t) const
@@ -1079,7 +1079,7 @@ public:
 		if (result == SerializationResult::Null) {
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 	[[nodiscard]] MsgPackReadBinaryScope OpenBinaryScope(size_t) const
@@ -1097,14 +1097,14 @@ public:
 			if (result == SerializationResult::Null) {
 				return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 			}
-			return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+			return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 		}
 		if (valueType == ValueType::Nil)
 		{
 			mMsgPackReader->SkipValue();
 			return {ScopeUnopened<SerializationResult::Null>{}, GetContext()};
 		}
-		return {ScopeUnopened<SerializationResult::Skipped>{}, GetContext()};
+		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
 	static constexpr void Finalize() noexcept { /* Not required */ }

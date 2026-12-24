@@ -340,18 +340,15 @@ namespace BitSerializer::Json::Detail
 		throw ParsingException("Unexpected character while skipping value", line, pos);
 	}
 
-	template <ArchiveType TFormat>
-	SerializationResult HandleMismatchedTypesPolicy(std::string_view inputData, size_t& pos, size_t& line, MismatchedTypesPolicy mismatchedTypesPolicy)
+	inline SerializationResult HandleMismatchedValue(std::string_view inputData, size_t& pos, size_t& line)
 	{
-		const ValueType actualValueType = ReadValueTypeImpl(inputData, pos, line);
-		// Null value is excluded from MismatchedTypesPolicy processing
-		if (actualValueType != ValueType::Null && mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError)
+		if (EqualAt(inputData, pos, "null"))
 		{
-			throw SerializationException(SerializationErrorCode::MismatchedTypes,
-				"The type of target field does not match the value being loaded");
+			pos += 4;
+			return SerializationResult::Null;
 		}
-		SkipValueImpl<TFormat>(inputData, pos, line);
-		return actualValueType == ValueType::Null ? SerializationResult::Null : SerializationResult::Skipped;
+		(void)ReadValueTypeImpl(inputData, pos, line);
+		return SerializationResult::Mismatch;
 	}
 
 	template <ArchiveType TFormat, typename T, std::enable_if_t<(std::is_integral_v<T>
@@ -361,7 +358,7 @@ namespace BitSerializer::Json::Detail
 	|| std::is_same_v<T, float> || std::is_same_v<T, double>
 #endif
 		), int> = 0>
-	SerializationResult ReadNumber(std::string_view inputData, size_t& pos, T& outValue, size_t& line, const SerializationOptions& serializationOptions)
+	SerializationResult ReadNumber(std::string_view inputData, size_t& pos, T& outValue, size_t& line)
 	{
 		const char firstChar = SkipWhitespaceAndPeek<TFormat>(inputData, pos, line);
 		if (!firstChar)
@@ -405,7 +402,7 @@ namespace BitSerializer::Json::Detail
 						{
 							throw ParsingException("Invalid JSON number", line, pos + numberInfo.errorOffset);
 						}
-						return HandleMismatchedTypesPolicy<TFormat>(inputData, pos, line, serializationOptions.mismatchedTypesPolicy);
+						return SerializationResult::Mismatch;
 					}
 				}
 			}
@@ -433,7 +430,7 @@ namespace BitSerializer::Json::Detail
 		// A leading '+' is still treated as a malformed number (JSON does not allow it).
 		if (!IsJsonDigit(firstChar) && firstChar != '-' && firstChar != '+')
 		{
-			return HandleMismatchedTypesPolicy<TFormat>(inputData, pos, line, serializationOptions.mismatchedTypesPolicy);
+			return HandleMismatchedValue(inputData, pos, line);
 		}
 
 		// Overflow, or a value that cannot be converted (e.g. a negative value into an unsigned type).
@@ -446,16 +443,11 @@ namespace BitSerializer::Json::Detail
 
 		if (rc.ec == std::errc::result_out_of_range)
 		{
-			if (serializationOptions.overflowNumberPolicy == OverflowNumberPolicy::ThrowError)
-			{
-				throw SerializationException(SerializationErrorCode::Overflow, "The target field range is insufficient for the value being loaded");
-			}
-			pos += numberInfo.length;
-			return SerializationResult::Skipped;
+			return SerializationResult::Overflow;
 		}
 
 		// A valid JSON number that cannot be represented by the target type is a type mismatch.
-		return HandleMismatchedTypesPolicy<TFormat>(inputData, pos, line, serializationOptions.mismatchedTypesPolicy);
+		return SerializationResult::Mismatch;
 	}
 
 #if (BITSERIALIZER_HAS_FLOAT_FROM_CHARS == 0)
@@ -464,7 +456,7 @@ namespace BitSerializer::Json::Detail
 		&& !std::is_same_v<T, float> && !std::is_same_v<T, double>
 #endif
 		), int> = 0>
-	SerializationResult ReadNumber(std::string_view inputData, size_t& pos, T& outValue, size_t& line, const SerializationOptions& serializationOptions)
+	SerializationResult ReadNumber(std::string_view inputData, size_t& pos, T& outValue, size_t& line)
 	{
 		const char firstChar = SkipWhitespaceAndPeek<TFormat>(inputData, pos, line);
 		if (firstChar)
@@ -473,7 +465,7 @@ namespace BitSerializer::Json::Detail
 			// A leading '+' is still treated as a malformed number (JSON does not allow it).
 			if (!IsJsonDigit(firstChar) && firstChar != '-' && firstChar != '+')
 			{
-				return HandleMismatchedTypesPolicy<TFormat>(inputData, pos, line, serializationOptions.mismatchedTypesPolicy);
+				return HandleMismatchedValue(inputData, pos, line);
 			}
 
 			JsonNumberInfo numberInfo;
@@ -484,12 +476,7 @@ namespace BitSerializer::Json::Detail
 
 			if (numberInfo.length >= MaxNumberLength)
 			{
-				if (serializationOptions.overflowNumberPolicy == OverflowNumberPolicy::ThrowError)
-				{
-					throw SerializationException(SerializationErrorCode::Overflow, "The target field range is insufficient for the value being loaded");
-				}
-				pos += numberInfo.length;
-				return SerializationResult::Skipped;
+				return SerializationResult::Overflow;
 			}
 
 			// Copy to temporary buffer for prepare null-terminated c-string
@@ -505,12 +492,7 @@ namespace BitSerializer::Json::Detail
 			const T result = Convert::Detail::ParseFloat<T>(normalized.data, &endPos);
 			if (errno == ERANGE)
 			{
-				if (serializationOptions.overflowNumberPolicy == OverflowNumberPolicy::ThrowError)
-				{
-					throw SerializationException(SerializationErrorCode::Overflow, "The target field range is insufficient for the value being loaded");
-				}
-				pos += numberInfo.length;
-				return SerializationResult::Skipped;
+				return SerializationResult::Overflow;
 			}
 			if (endPos != normalized.data + normalized.size)
 			{
@@ -679,9 +661,8 @@ namespace BitSerializer::Json::Detail
 	// JsonStringReader implementation
 	//-----------------------------------------------------------------------------
 	template <ArchiveType TFormat>
-	JsonStringReader<TFormat>::JsonStringReader(std::string_view inputData, const SerializationOptions& serializationOptions) noexcept
+	JsonStringReader<TFormat>::JsonStringReader(std::string_view inputData) noexcept
 		: mInputData(inputData)
-		, mSerializationOptions(serializationOptions)
 	{
 	}
 
@@ -729,14 +710,20 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(std::nullptr_t&)
 	{
-		if (const char ch = SkipWhitespaceAndPeek<TFormat>(mInputData, mPos, mLineNumber); ch)
+		const char ch = SkipWhitespaceAndPeek<TFormat>(mInputData, mPos, mLineNumber);
+		if (ch)
 		{
-			if (ch == 'n' && EqualAt(mInputData, mPos, "null"))
+			if (ch == 'n')
 			{
-				mPos += 4;
-				return SerializationResult::Value;
+				if (EqualAt(mInputData, mPos, "null"))
+				{
+					mPos += 4;
+					return SerializationResult::Value;
+				}
+				throw ParsingException("Invalid sequence", mLineNumber, mPos);
 			}
-			return HandleMismatchedTypesPolicy<TFormat>(mInputData, mPos, mLineNumber, mSerializationOptions.mismatchedTypesPolicy);
+			(void)ReadValueTypeImpl(mInputData, mPos, mLineNumber);
+			return SerializationResult::Mismatch;
 		}
 		throw ParsingException("No more values to read", mLineNumber, mPos);
 	}
@@ -756,7 +743,7 @@ namespace BitSerializer::Json::Detail
 					mPos += 4;
 					return SerializationResult::Value;
 				}
-				break;
+				throw ParsingException("Invalid sequence", mLineNumber, mPos);
 			case 'f':
 				// A 5-byte literal would cost 4+1 loads; the switch already matched 'f'
 				if (EqualAt(mInputData, mPos + 1, "alse"))
@@ -765,7 +752,7 @@ namespace BitSerializer::Json::Detail
 					mPos += 5;
 					return SerializationResult::Value;
 				}
-				break;
+				throw ParsingException("Invalid sequence", mLineNumber, mPos);
 
 			// Allow to read 0/1 to boolean (as RapidJSON does), but not larger numbers or floats
 			case '1':
@@ -787,7 +774,7 @@ namespace BitSerializer::Json::Detail
 			default:
 				break;
 			}
-			return HandleMismatchedTypesPolicy<TFormat>(mInputData, mPos, mLineNumber, mSerializationOptions.mismatchedTypesPolicy);
+			return HandleMismatchedValue(mInputData, mPos, mLineNumber);
 		}
 		throw ParsingException("No more values to read", mLineNumber, mPos);
 	}
@@ -795,73 +782,73 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(uint8_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(uint16_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(uint32_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(uint64_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(char& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(int8_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(int16_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(int32_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(int64_t& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(float& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(double& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(long double& value)
 	{
-		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber, mSerializationOptions);
+		return ReadNumber<TFormat>(mInputData, mPos, value, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
@@ -871,7 +858,7 @@ namespace BitSerializer::Json::Detail
 			return SerializationResult::Value;
 		}
 
-		return HandleMismatchedTypesPolicy<TFormat>(mInputData, mPos, mLineNumber, mSerializationOptions.mismatchedTypesPolicy);
+		return HandleMismatchedValue(mInputData, mPos, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
@@ -888,7 +875,7 @@ namespace BitSerializer::Json::Detail
 			return SerializationResult::Value;
 		}
 
-		return HandleMismatchedTypesPolicy<TFormat>(mInputData, mPos, mLineNumber, mSerializationOptions.mismatchedTypesPolicy);
+		return HandleMismatchedValue(mInputData, mPos, mLineNumber);
 	}
 
 	template <ArchiveType TFormat>
@@ -900,7 +887,7 @@ namespace BitSerializer::Json::Detail
 		SkipValueImpl<TFormat>(mInputData, mPos, mLineNumber);
 		value.assign(mInputData.substr(startPos, mPos - startPos));
 
-		return !value.empty() ? SerializationResult::Value : SerializationResult::Skipped;
+		return !value.empty() ? SerializationResult::Value : SerializationResult::Absent;
 	}
 
 	template <ArchiveType TFormat>
@@ -934,7 +921,7 @@ namespace BitSerializer::Json::Detail
 
 		if (ch)
 		{
-			return HandleMismatchedTypesPolicy<TFormat>(mInputData, mPos, mLineNumber, mSerializationOptions.mismatchedTypesPolicy);
+			return HandleMismatchedValue(mInputData, mPos, mLineNumber);
 		}
 		throw ParsingException("No more values to read", mLineNumber, mPos);
 	}
@@ -1027,7 +1014,7 @@ namespace BitSerializer::Json::Detail
 
 		if (ch)
 		{
-			return HandleMismatchedTypesPolicy<TFormat>(mInputData, mPos, mLineNumber, mSerializationOptions.mismatchedTypesPolicy);
+			return HandleMismatchedValue(mInputData, mPos, mLineNumber);
 		}
 		throw ParsingException("No more values to read", mLineNumber, mPos);
 	}

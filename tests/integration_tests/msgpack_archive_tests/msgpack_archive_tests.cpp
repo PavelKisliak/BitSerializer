@@ -1212,9 +1212,20 @@ TEST(MsgPackArchive, ShouldReturnSerializationStatuses)
 	EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("c", intValue));
 	EXPECT_EQ(5, intValue);
 	int skippedValue = 7;
-	EXPECT_EQ(SerializationResult::Skipped, scope.SerializeValue("arr", skippedValue));
+	EXPECT_EQ(SerializationResult::Mismatch, scope.SerializeValue("arr", skippedValue));
 	EXPECT_EQ(7, skippedValue);
 	EXPECT_EQ(SerializationResult::Absent, scope.SerializeValue("missing", intValue));
+
+	{
+		BitSerializer::SerializationOptions overflowOptions;
+		overflowOptions.overflowNumberPolicy = BitSerializer::OverflowNumberPolicy::Skip;
+		BitSerializer::SerializationContext overflowContext(overflowOptions);
+		const std::string overflowData = "\xCD\x80\x01";
+		MsgPackArchive::input_archive_type overflowArchive(overflowData, overflowContext);
+		int16_t overflowValue = 7;
+		EXPECT_EQ(SerializationResult::Overflow, overflowArchive.SerializeValue(overflowValue));
+		EXPECT_EQ(7, overflowValue);
+	}
 }
 
 TEST(MsgPackArchive, ShouldReturnStatusFromNestedScopeOpen)
@@ -1241,7 +1252,7 @@ TEST(MsgPackArchive, ShouldReturnStatusFromNestedScopeOpen)
 
 	auto mismatchScope = scope.OpenObjectScope("c", 0);
 	EXPECT_FALSE(mismatchScope.IsOpened());
-	EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+	EXPECT_EQ(SerializationResult::Mismatch, mismatchScope.GetResult());
 
 	auto arrayScope = scope.OpenArrayScope("arr", 0);
 	EXPECT_TRUE(arrayScope.IsOpened());
@@ -1351,7 +1362,7 @@ TEST(MsgPackArchive, ShouldReturnBinaryProbeStatuses)
 		MsgPackArchive::input_archive_type archive(data, context);
 		auto scope = archive.OpenBinaryScope(0);
 		EXPECT_FALSE(scope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, scope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, scope.GetResult());
 
 		int value = 0;
 		EXPECT_EQ(SerializationResult::Value, archive.SerializeValue(value));
@@ -1407,7 +1418,7 @@ TEST(MsgPackArchive, ShouldReturnBinaryProbeStatuses)
 
 		auto binScope = scope.OpenBinaryScope("arr", 2);
 		EXPECT_FALSE(binScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, binScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, binScope.GetResult());
 
 		{
 			auto arrayScope = scope.OpenArrayScope("arr", 2);
@@ -1450,13 +1461,13 @@ TEST(MsgPackArchive, ShouldReturnBinaryProbeStatuses)
 
 		auto binScope = arrayScope.OpenBinaryScope(1);
 		EXPECT_FALSE(binScope.IsOpened());
-		EXPECT_EQ(SerializationResult::Skipped, binScope.GetResult());
+		EXPECT_EQ(SerializationResult::Mismatch, binScope.GetResult());
 
 		int value = 0;
 		EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(value));
 		EXPECT_EQ(5, value);
 	}
-	// Generic char container: binary fallback happens only for Skipped
+	// Generic char container: binary fallback happens only for Mismatch
 	{
 		BitSerializer::SerializationContext context(options);
 		const std::string data = "\x83\xA3" "bin" "\xC0\xA3" "arr" "\x92\x01\x02\xA4" "next" "\x05";

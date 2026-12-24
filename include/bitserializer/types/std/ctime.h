@@ -41,7 +41,7 @@ namespace BitSerializer
 		 * @param[in] isoDate ISO 8601 formatted date-time string.
 		 * @param[out] time Output reference to store the converted time.
 		 * @param[in] options Serialization options controlling behavior on mismatched types.
-		 * @return `SerializationResult::Value` if conversion succeeded, `SerializationResult::Skipped` otherwise.
+		 * @return `SerializationResult::Value` if conversion succeeded, `SerializationResult::Mismatch` otherwise.
 		 * @throws SerializationException If MismatchedTypesPolicy::ThrowError is set and parsing fails.
 		 */
 		inline SerializationResult SafeConvertIsoDate(const std::string& isoDate, TimeRef time, const SerializationOptions& options)
@@ -62,7 +62,7 @@ namespace BitSerializer
 			catch (...) {
 				throw SerializationException(SerializationErrorCode::ParsingError, "Unknown error when parsing datetime");
 			}
-			return SerializationResult::Skipped;
+			return SerializationResult::Mismatch;
 		}
 	}
 

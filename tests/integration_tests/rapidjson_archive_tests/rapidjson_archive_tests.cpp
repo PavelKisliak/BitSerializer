@@ -976,7 +976,7 @@ TEST(RapidJsonArchive, ShouldReturnSerializationStatuses)
 	EXPECT_EQ(SerializationResult::Value, scope.SerializeValue("c", intValue));
 	EXPECT_EQ(5, intValue);
 	int skippedValue = 7;
-	EXPECT_EQ(SerializationResult::Skipped, scope.SerializeValue("arr", skippedValue));
+	EXPECT_EQ(SerializationResult::Mismatch, scope.SerializeValue("arr", skippedValue));
 	EXPECT_EQ(7, skippedValue);
 	EXPECT_EQ(SerializationResult::Value, Serialize(scope, "d", stringValue));
 	EXPECT_EQ("tail", stringValue);
@@ -991,7 +991,7 @@ TEST(RapidJsonArchive, ShouldReturnSerializationStatuses)
 
 	auto mismatchScope = scope.OpenObjectScope("c", 0);
 	EXPECT_FALSE(mismatchScope.IsOpened());
-	EXPECT_EQ(SerializationResult::Skipped, mismatchScope.GetResult());
+	EXPECT_EQ(SerializationResult::Mismatch, mismatchScope.GetResult());
 
 	auto arrayScope = scope.OpenArrayScope("arr", 0);
 	EXPECT_TRUE(arrayScope.IsOpened());
@@ -1023,7 +1023,7 @@ TEST(RapidJsonArchive, ShouldReturnRootStatuses)
 		const std::string json = "5";
 		JsonArchive::input_archive_type archive(json, context);
 		std::string value = "old";
-		EXPECT_EQ(SerializationResult::Skipped, Serialize(archive, value));
+		EXPECT_EQ(SerializationResult::Mismatch, Serialize(archive, value));
 		EXPECT_EQ("old", value);
 	}
 	{

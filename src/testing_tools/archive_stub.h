@@ -180,13 +180,13 @@ namespace BitSerializer
 					throw SerializationException(SerializationErrorCode::MismatchedTypes,
 						"The type of target field does not match the value being loaded");
 				}
-				return SerializationResult::Skipped;
+				return SerializationResult::Mismatch;
 			}
 
-			[[nodiscard]] static ScopeUnopened<SerializationResult::Skipped> MismatchedTypesScope(const SerializationOptions& options)
+			[[nodiscard]] static ScopeUnopened<SerializationResult::Mismatch> MismatchedTypesScope(const SerializationOptions& options)
 			{
 				(void)MismatchedTypesResult(options);
-				return ScopeUnopened<SerializationResult::Skipped>{};
+				return ScopeUnopened<SerializationResult::Mismatch>{};
 			}
 
 			/**

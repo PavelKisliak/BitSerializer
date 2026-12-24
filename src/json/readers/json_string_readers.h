@@ -19,7 +19,7 @@ namespace BitSerializer::Json::Detail
 	public:
 		static constexpr bool is_stream_based = false;
 
-		JsonStringReader(std::string_view inputData, const SerializationOptions& serializationOptions) noexcept;
+		JsonStringReader(std::string_view inputData) noexcept;
 
 		[[nodiscard]] size_t GetPosition() const noexcept override { return mPos; }
 		void SetPosition(size_t pos) override;
@@ -71,7 +71,6 @@ namespace BitSerializer::Json::Detail
 		size_t mLineNumber = 1;
 		std::string_view mInputData;
 		std::string mBuffer;
-		const SerializationOptions& mSerializationOptions;
 	};
 
 	extern template class JsonStringReader<ArchiveType::Json>;

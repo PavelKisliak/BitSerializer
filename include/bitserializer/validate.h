@@ -57,7 +57,7 @@ namespace BitSerializer::Validate
 	/**
 	 * @brief Validates that field value is not null.
 	 *
-	 * `Absent`, `Skipped` and `Value` pass; use `Required()` to reject an absent field.
+	 * `Absent`, `Mismatch`, `Overflow` and `Value` pass; use `Required()` to reject an absent field.
 	 */
 	class NotNull
 	{

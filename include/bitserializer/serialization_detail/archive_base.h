@@ -53,14 +53,21 @@ namespace BitSerializer
 	 * `Absent` - the key/element does not exist on load, or the value was intentionally omitted on save.
 	 * `Null` - the key/element exists with a null value on load.
 	 * `Value` - the value was loaded or saved successfully.
-	 * `Skipped` - a present value was skipped by a policy on load, or the value was not written on save.
+	 * `Mismatch` - a present value has an incompatible type or cannot be represented by the target type.
+	 * `MismatchedTypesPolicy::Skip` leaves the target unchanged and returns this status.
+	 * `Overflow` - a present number is outside the target range or too long.
+	 * `OverflowNumberPolicy::Skip` leaves the target unchanged and returns this status.
+	 *
+	 * Error statuses (`Mismatch`, `Overflow`) are declared last and kept contiguous
+	 * so `IsError()` can classify them with a single range check.
 	 */
 	enum class SerializationResult : uint8_t
 	{
 		Absent,
 		Null,
 		Value,
-		Skipped
+		Mismatch,
+		Overflow
 	};
 
 	/**
@@ -69,6 +76,14 @@ namespace BitSerializer
 	[[nodiscard]] constexpr bool IsLoaded(SerializationResult result) noexcept
 	{
 		return result == SerializationResult::Value;
+	}
+
+	/**
+	 * @brief Determines whether a serialization result represents a type mismatch or number overflow.
+	 */
+	[[nodiscard]] constexpr bool IsError(SerializationResult result) noexcept
+	{
+		return result >= SerializationResult::Mismatch;
 	}
 
 	/**
@@ -83,7 +98,7 @@ namespace BitSerializer
 	 *
 	 * @tparam TResult Serialization status describing why the scope was not opened.
 	 */
-	template <SerializationResult TResult = SerializationResult::Skipped>
+	template <SerializationResult TResult = SerializationResult::Absent>
 	struct ScopeUnopened
 	{
 		static_assert(TResult != SerializationResult::Value,
@@ -142,7 +157,7 @@ namespace BitSerializer
 		 * @brief Returns the result of opening this scope.
 		 *
 		 * An opened scope always has `SerializationResult::Value`; an unopened scope carries
-		 * `Absent`, `Null` or `Skipped`.
+		 * `Absent`, `Null`, `Mismatch` or `Overflow`.
 		 */
 		[[nodiscard]] SerializationResult GetResult() const noexcept { return mResult; }
 
@@ -249,7 +264,8 @@ namespace BitSerializer
 		 * @param[out] targetValue Converted value will be stored here.
 		 * @param[in] mismatchedTypesPolicy Policy for handling mismatched types.
 		 * @param[in] overflowNumberPolicy Policy for handling numeric overflows.
-		 * @return `SerializationResult::Value` if conversion succeeded, `SerializationResult::Skipped` otherwise.
+		 * @return `SerializationResult::Value` if conversion succeeded, `SerializationResult::Mismatch`
+		 *         or `SerializationResult::Overflow` when the policy is `Skip`.
 		 * @throws SerializationException Depending on policy.
 		 */
 		template <typename TSource, typename TTarget>
@@ -262,7 +278,7 @@ namespace BitSerializer
 					throw SerializationException(SerializationErrorCode::MismatchedTypes,
 						"The target field type does not match the value being loaded");
 				}
-				return SerializationResult::Skipped;
+				return SerializationResult::Mismatch;
 			}
 			else
 			{
@@ -298,6 +314,7 @@ namespace BitSerializer
 						throw SerializationException(SerializationErrorCode::Overflow,
 							"The target field range is insufficient for the value being loaded");
 					}
+					return SerializationResult::Overflow;
 				}
 				catch (const SerializationException&) {
 					throw;
@@ -305,7 +322,7 @@ namespace BitSerializer
 				catch (...) {
 					throw SerializationException(SerializationErrorCode::ParsingError, "Unknown error while converting value");
 				}
-				return SerializationResult::Skipped;
+				return SerializationResult::Mismatch;
 			}
 		}
 	}

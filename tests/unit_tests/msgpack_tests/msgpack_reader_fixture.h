@@ -12,21 +12,17 @@ template <class TReader>
 class MsgPackReaderTest : public ::testing::Test
 {
 public:
-	void PrepareReader(std::string testMsgPack,
-		BitSerializer::OverflowNumberPolicy overflowNumberPolicy = BitSerializer::OverflowNumberPolicy::ThrowError,
-		BitSerializer::MismatchedTypesPolicy mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::ThrowError)
+	void PrepareReader(std::string testMsgPack)
 	{
 		mTestMsgPack = std::move(testMsgPack);
-		mSerializationOptions.overflowNumberPolicy = overflowNumberPolicy;
-		mSerializationOptions.mismatchedTypesPolicy = mismatchedTypesPolicy;
 		if constexpr (std::is_same_v<TReader, BitSerializer::MsgPack::Detail::MsgPackStringReader>)
 		{
-			mMsgPackReader = std::make_shared<TReader>(mTestMsgPack, mSerializationOptions);
+			mMsgPackReader = std::make_shared<TReader>(mTestMsgPack);
 		}
 		else if constexpr (std::is_same_v<TReader, BitSerializer::MsgPack::Detail::MsgPackStreamReader>)
 		{
 			mInputStream = std::make_optional<std::istringstream>(mTestMsgPack);
-			mMsgPackReader = std::make_shared<TReader>(mInputStream.value(), mSerializationOptions);
+			mMsgPackReader = std::make_shared<TReader>(mInputStream.value());
 		}
 	}
 
@@ -41,7 +37,6 @@ public:
 
 protected:
 	std::string mTestMsgPack;
-	BitSerializer::SerializationOptions mSerializationOptions;
 	std::shared_ptr<TReader> mMsgPackReader;
 	std::optional<std::istringstream> mInputStream;
 };

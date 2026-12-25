@@ -280,6 +280,46 @@ public:
 	virtual void SkipValue() = 0;
 };
 
+/**
+ * @brief Cold path of `ResolveMsgPackReadResult()` for a mismatched or overflowing value.
+ *
+ * MsgPack readers consume the value before returning `Mismatch` or `Overflow`, so only
+ * the configured policy decision and exception are handled here.
+ */
+inline BITSERIALIZER_NOINLINE SerializationResult ApplyMsgPackReadPolicy(const SerializationOptions& options, SerializationResult result)
+{
+	if (result == SerializationResult::Mismatch)
+	{
+		if (options.mismatchedTypesPolicy == MismatchedTypesPolicy::ThrowError) {
+			throw SerializationException(SerializationErrorCode::MismatchedTypes,
+				"The type of target field does not match the value being loaded");
+		}
+	}
+	else if (result == SerializationResult::Overflow)
+	{
+		if (options.overflowNumberPolicy == OverflowNumberPolicy::ThrowError) {
+			throw SerializationException(SerializationErrorCode::Overflow,
+				"The target field range is insufficient for the value being loaded");
+		}
+	}
+	return result;
+}
+
+/**
+ * @brief Applies the configured policies to a raw MsgPack reader result.
+ *
+ * `Absent`, `Value` and `Null` are returned as-is. `Mismatch` and `Overflow` select
+ * `MismatchedTypesPolicy` or `OverflowNumberPolicy`. The `ThrowError` policy throws
+ * a `SerializationException`; `Skip` returns the original status.
+ */
+BITSERIALIZER_FORCEINLINE SerializationResult ResolveMsgPackReadResult(const SerializationOptions& options, SerializationResult result)
+{
+	if (!IsError(result)) {
+		return result;
+	}
+	return ApplyMsgPackReadPolicy(options, result);
+}
+
 //-----------------------------------------------------------------------------
 // MsgPack writers
 //-----------------------------------------------------------------------------
@@ -672,7 +712,7 @@ public:
 	{
 		CheckEnd();
 		++mIndex;
-		return mMsgPackReader->ReadValue(value);
+		return ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadValue(value));
 	}
 
 	/**
@@ -695,7 +735,7 @@ public:
 	{
 		CheckEnd();
 		size_t sz = 0;
-		const auto result = mMsgPackReader->ReadArraySize(sz);
+		const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadArraySize(sz));
 		++mIndex;
 		if (result == SerializationResult::Value) {
 			return {sz, mMsgPackReader, GetContext(), this};
@@ -717,7 +757,7 @@ public:
 		if (valueType == ValueType::BinaryArray)
 		{
 			size_t sz = 0;
-			const auto result = mMsgPackReader->ReadBinarySize(sz);
+			const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadBinarySize(sz));
 			++mIndex;
 			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext(), this};
@@ -846,7 +886,7 @@ public:
 		{
 			mCurrentKey.Reset();
 			++mIndex;
-			return mMsgPackReader->ReadValue(value);
+			return ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadValue(value));
 		}
 		return SerializationResult::Absent;
 	}
@@ -857,7 +897,7 @@ public:
 		if (FindValueByKey(key))
 		{
 			size_t sz = 0;
-			const auto result = mMsgPackReader->ReadArraySize(sz);
+			const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadArraySize(sz));
 			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext(), this};
 			}
@@ -876,7 +916,7 @@ public:
 		if (FindValueByKey(key))
 		{
 			size_t sz = 0;
-			const auto result = mMsgPackReader->ReadMapSize(sz);
+			const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadMapSize(sz));
 			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext(), this};
 			}
@@ -900,7 +940,7 @@ public:
 			if (valueType == ValueType::BinaryArray)
 			{
 				size_t sz = 0;
-				const auto result = mMsgPackReader->ReadBinarySize(sz);
+				const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadBinarySize(sz));
 				if (result == SerializationResult::Value) {
 					return {sz, mMsgPackReader, GetContext(), this};
 				}
@@ -1018,7 +1058,7 @@ inline MsgPackReadObjectScope MsgPackReadArrayScope::OpenObjectScope(size_t)
 {
 	CheckEnd();
 	size_t sz = 0;
-	const auto result = mMsgPackReader->ReadMapSize(sz);
+	const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadMapSize(sz));
 	++mIndex;
 	if (result == SerializationResult::Value)
 	{
@@ -1053,13 +1093,13 @@ public:
 		|| std::is_same_v<T, string_view_type> || std::is_same_v<T, BinTimestamp> || std::is_same_v<T, raw_type>, int> = 0>
 	SerializationResult SerializeValue(T& value) const
 	{
-		return mMsgPackReader->ReadValue(value);
+		return ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadValue(value));
 	}
 
 	[[nodiscard]] MsgPackReadArrayScope OpenArrayScope(size_t) const
 	{
 		size_t sz = 0;
-		const auto result = mMsgPackReader->ReadArraySize(sz);
+		const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadArraySize(sz));
 		if (result == SerializationResult::Value) {
 			return {sz, mMsgPackReader, GetContext()};
 		}
@@ -1072,7 +1112,7 @@ public:
 	[[nodiscard]] MsgPackReadObjectScope OpenObjectScope(size_t) const
 	{
 		size_t sz = 0;
-		const auto result = mMsgPackReader->ReadMapSize(sz);
+		const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadMapSize(sz));
 		if (result == SerializationResult::Value) {
 			return {sz, mMsgPackReader, GetContext()};
 		}
@@ -1090,7 +1130,7 @@ public:
 		if (valueType == ValueType::BinaryArray)
 		{
 			size_t sz = 0;
-			const auto result = mMsgPackReader->ReadBinarySize(sz);
+			const auto result = ResolveMsgPackReadResult(GetOptions(), mMsgPackReader->ReadBinarySize(sz));
 			if (result == SerializationResult::Value) {
 				return {sz, mMsgPackReader, GetContext()};
 			}

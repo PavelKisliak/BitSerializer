@@ -1228,6 +1228,73 @@ TEST(MsgPackArchive, ShouldReturnSerializationStatuses)
 	}
 }
 
+TEST(MsgPackArchive, ShouldApplyReadPolicyAndKeepRawStatuses)
+{
+	using BitSerializer::SerializationResult;
+
+	// Skip returns the raw status and consumes the value so the next array element is read correctly.
+	{
+		BitSerializer::SerializationOptions options;
+		options.mismatchedTypesPolicy = BitSerializer::MismatchedTypesPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x92\xA4" "text\x05"; // ["text", 5]
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto arrayScope = archive.OpenArrayScope(2);
+		ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+
+		int value = 7;
+		EXPECT_EQ(SerializationResult::Mismatch, arrayScope.SerializeValue(value));
+		EXPECT_EQ(7, value);
+		int next = 0;
+		EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(next));
+		EXPECT_EQ(5, next);
+	}
+	{
+		BitSerializer::SerializationOptions options;
+		options.overflowNumberPolicy = BitSerializer::OverflowNumberPolicy::Skip;
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\x92\xCD\x80\x01\x05"; // [uint16 32769, 5]
+		MsgPackArchive::input_archive_type archive(data, context);
+		auto arrayScope = archive.OpenArrayScope(2);
+		ASSERT_EQ(SerializationResult::Value, arrayScope.GetResult());
+
+		int16_t value = 7;
+		EXPECT_EQ(SerializationResult::Overflow, arrayScope.SerializeValue(value));
+		EXPECT_EQ(7, value);
+		int next = 0;
+		EXPECT_EQ(SerializationResult::Value, arrayScope.SerializeValue(next));
+		EXPECT_EQ(5, next);
+	}
+
+	// ThrowError preserves error codes and messages.
+	{
+		BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\xA4" "text";
+		MsgPackArchive::input_archive_type archive(data, context);
+		int value = 7;
+		const auto ex = GTestExpectException<BitSerializer::SerializationException>([&] {
+			(void)archive.SerializeValue(value);
+		});
+		EXPECT_EQ(BitSerializer::SerializationErrorCode::MismatchedTypes, ex.GetErrorCode());
+		EXPECT_STREQ("Mismatched types: The type of target field does not match the value being loaded", ex.what());
+		EXPECT_EQ(7, value);
+	}
+	{
+		BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		const std::string data = "\xCD\x80\x01";
+		MsgPackArchive::input_archive_type archive(data, context);
+		int16_t value = 7;
+		const auto ex = GTestExpectException<BitSerializer::SerializationException>([&] {
+			(void)archive.SerializeValue(value);
+		});
+		EXPECT_EQ(BitSerializer::SerializationErrorCode::Overflow, ex.GetErrorCode());
+		EXPECT_STREQ("Overflow: The target field range is insufficient for the value being loaded", ex.what());
+		EXPECT_EQ(7, value);
+	}
+}
+
 TEST(MsgPackArchive, ShouldReturnStatusFromNestedScopeOpen)
 {
 	using BitSerializer::SerializationResult;

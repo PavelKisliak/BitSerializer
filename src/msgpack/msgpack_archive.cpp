@@ -27,12 +27,12 @@ namespace BitSerializer::MsgPack::Detail
 
 	MsgPackReadRootScope::MsgPackReadRootScope(std::string_view inputData, SerializationContext& serializationContext)
 		: ArchiveScope<SerializeMode::Load>(serializationContext)
-		, mMsgPackReader(std::make_unique<MsgPackStringReader>(inputData, serializationContext.GetOptions()).release())
+		, mMsgPackReader(std::make_unique<MsgPackStringReader>(inputData).release())
 	{ }
 
 	MsgPackReadRootScope::MsgPackReadRootScope(std::istream& inputStream, SerializationContext& serializationContext)
 		: ArchiveScope<SerializeMode::Load>(serializationContext)
-		, mMsgPackReader(std::make_unique<MsgPackStreamReader>(inputStream, serializationContext.GetOptions()).release())
+		, mMsgPackReader(std::make_unique<MsgPackStreamReader>(inputStream).release())
 	{ }
 
 	MsgPackReadRootScope::~MsgPackReadRootScope()

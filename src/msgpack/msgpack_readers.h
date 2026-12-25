@@ -12,7 +12,7 @@ namespace BitSerializer::MsgPack::Detail
 	class MsgPackStringReader final : public IMsgPackReader
 	{
 	public:
-		MsgPackStringReader(std::string_view inputData, const SerializationOptions& serializationOptions) noexcept;
+		MsgPackStringReader(std::string_view inputData) noexcept;
 
 		[[nodiscard]] size_t GetPosition() const noexcept override { return mPos; }
 		void SetPosition(size_t pos) override;
@@ -53,13 +53,12 @@ namespace BitSerializer::MsgPack::Detail
 	private:
 		size_t mPos = 0;
 		std::string_view mInputData;
-		const SerializationOptions& mSerializationOptions;
 	};
 
 	class MsgPackStreamReader final : public IMsgPackReader
 	{
 	public:
-		MsgPackStreamReader(std::istream& inputStream, const SerializationOptions& serializationOptions) noexcept;
+		MsgPackStreamReader(std::istream& inputStream) noexcept;
 
 		[[nodiscard]] size_t GetPosition() const noexcept override {
 			return mBinaryStreamReader.GetPosition();
@@ -106,7 +105,6 @@ namespace BitSerializer::MsgPack::Detail
 
 	private:
 		BitSerializer::Detail::BinaryStreamReader mBinaryStreamReader;
-		const SerializationOptions& mSerializationOptions;
 		std::string mBuffer;
 	};
 }

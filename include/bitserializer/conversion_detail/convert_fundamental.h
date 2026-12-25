@@ -44,14 +44,14 @@ namespace BitSerializer::Convert::Detail
 	 * handled by `To` through a UTF-8 fallback.
 	 */
 	template <typename T, typename TChar>
-	[[nodiscard]] BITSERIALIZER_FORCEINLINE auto FromChars(const TChar* first, const TChar* last, T& value) noexcept
+	[[nodiscard]] BITSERIALIZER_FORCEINLINE auto FromChars(const TChar* first, const TChar* lastChar, T& value) noexcept
 	{
 		static_assert(std::is_same_v<TChar, char> || IsSupportedFastFloatCharType<TChar>,
 			"BitSerializer. Unsupported character type for number parsing");
 #if BITSERIALIZER_HAS_FAST_FLOAT
 		if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>)
 		{
-			const auto result = fast_float::from_chars(first, last, value);
+			const auto result = fast_float::from_chars(first, lastChar, value);
 			if constexpr (std::is_same_v<TChar, char>) {
 				return std::from_chars_result{result.ptr, result.ec};
 			}
@@ -64,7 +64,7 @@ namespace BitSerializer::Convert::Detail
 		{
 			static_assert(std::is_same_v<TChar, char>,
 				"BitSerializer. Wide character parsing without fast_float is handled by Convert::To");
-			return std::from_chars(first, last, value);
+			return std::from_chars(first, lastChar, value);
 		}
 	}
 
@@ -201,9 +201,9 @@ namespace BitSerializer::Convert::Detail
 		if constexpr (sizeof(TSym) == sizeof(char))
 		{
 			const auto* first = reinterpret_cast<const char*>(it);
-			const auto* last = first + (end - it);
+			const auto* lastChar = first + (end - it);
 			const std::string_view bytes(reinterpret_cast<const char*>(in.data()), in.size());
-			validateResult(FromChars(first, last, out), bytes);
+			validateResult(FromChars(first, lastChar, out), bytes);
 		}
 		else if constexpr (useDirectFromChars)
 		{

@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 /**
  * @brief Declares a type as a string-like type for BitSerializer and provides its zero-copy string-view conversion.
@@ -138,6 +139,31 @@ namespace BitSerializer::Convert::Detail
 	}
 
 	/**
+	 * @brief Determines whether a type can be converted to `std::basic_string_view`.
+	 *
+	 * Checks if the type `T` supports conversion via the `StringViewOf(...)` function.
+	 * Note that `std::basic_string_view` itself is intentionally not matchable here;
+	 * use `is_string_like` to include it.
+	 */
+	template <typename T>
+	struct is_convertible_to_string_view
+	{
+	private:
+		template <typename TObj>
+		static decltype(StringViewOf(std::declval<TObj>()), std::true_type()) test(int);
+
+		template <typename>
+		static std::false_type test(...);
+
+	public:
+		using type = decltype(test<T>(0));
+		enum { value = type::value };
+	};
+
+	template <typename T>
+	constexpr bool is_convertible_to_string_view_v = is_convertible_to_string_view<T>::value;
+
+	/**
 	 * @brief Assigns a string view to `std::basic_string` (default implementation).
 	 */
 	template <typename TSym, typename TTraits, typename TAllocator>
@@ -163,4 +189,19 @@ namespace BitSerializer::Convert::Detail
 
 	template <typename T>
 	constexpr bool is_string_type_v = is_string_type<T>::value;
+
+	/**
+	 * @brief Determines whether a type is a string-like type that can be viewed as a string.
+	 *
+	 * True for types supported by `StringViewOf(...)` / `Convert::ToStringView`
+	 * (`std::basic_string`, registered string-like types, C-string pointers and character arrays)
+	 * and for `std::basic_string_view` itself. Unlike `is_string_type`, assignability is not required.
+	 */
+	template <typename T>
+	struct is_string_like : std::bool_constant<
+		is_convertible_to_string_view_v<T> ||
+		is_basic_string_view_v<std::remove_cv_t<std::remove_reference_t<T>>>> { };
+
+	template <typename T>
+	constexpr bool is_string_like_v = is_string_like<T>::value;
 }

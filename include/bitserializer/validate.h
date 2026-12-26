@@ -4,8 +4,12 @@
 *******************************************************************************/
 #pragma once
 #include <cmath>
+#include <cstdint>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include "bitserializer/serialization_detail/archive_base.h"
 #include "bitserializer/serialization_detail/object_traits.h"
 #include "bitserializer/serialization_detail/nullable_traits.h"
@@ -83,6 +87,11 @@ namespace BitSerializer::Validate
 
 	namespace Detail
 	{
+		/**
+		 * @brief Default error message for `Validate::Unique`.
+		 */
+		inline constexpr const char* UniqueDefaultErrorMessage = "Items must be unique";
+
 		/**
 		 * @brief Compares two values without signed/unsigned conversion surprises.
 		 *
@@ -580,6 +589,110 @@ namespace BitSerializer::Validate
 	};
 
 	/**
+	 * @brief Validates that a string contains at least the specified number of Unicode code points.
+	 *
+	 * `MinSize` measures strings in character units, and containers by element count.
+	 * This validator counts Unicode code points instead.
+	 * UTF-8 sequences, UTF-16 surrogate pairs and UTF-32 code units are handled according to the string character type.
+	 *
+	 * The target must be a string-like type.
+	 * Registered types (`BITSERIALIZER_DECLARE_STRING_TYPE`) and `std::basic_string_view` values are supported.
+	 *
+	 * For invalid UTF input, see the heuristic in `Convert::Utf::CountCodePoints`.
+	 */
+	class MinLength
+	{
+	public:
+		/**
+		 * @param minLength Minimum required number of Unicode code points.
+		 * @param errorMessage Optional custom error message.
+		 */
+		constexpr MinLength(const size_t minLength, const char* errorMessage = nullptr) noexcept
+			: mMinLength(minLength)
+			, mErrorMessage(errorMessage)
+		{ }
+
+		template <class TValue>
+		std::optional<std::string> operator()(const TValue& value, SerializationResult result) const
+		{
+			using TActual = BitSerializer::Detail::nullable_value_t<TValue>;
+			static_assert(Convert::Detail::is_string_like_v<TActual>,
+				"BitSerializer. 'MinLength' validator can only be used for string-like types.");
+
+			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
+			if (result != SerializationResult::Value) {
+				return std::nullopt;
+			}
+
+			const auto strView = Convert::ToStringView(BitSerializer::Detail::UnwrapNullable(value));
+			if (Convert::Utf::CountCodePoints(strView) >= mMinLength) {
+				return std::nullopt;
+			}
+
+			if (mErrorMessage) {
+				return mErrorMessage;
+			}
+			return "Length must be at least " + Convert::ToString(mMinLength);
+		}
+
+	private:
+		size_t mMinLength;
+		const char* mErrorMessage;
+	};
+
+	/**
+	 * @brief Validates that a string contains at most the specified number of Unicode code points.
+	 *
+	 * `MaxSize` measures strings in character units, and containers by element count.
+	 * This validator counts Unicode code points instead.
+	 * UTF-8 sequences, UTF-16 surrogate pairs and UTF-32 code units are handled according to the string character type.
+	 *
+	 * The target must be a string-like type.
+	 * Registered types (`BITSERIALIZER_DECLARE_STRING_TYPE`) and `std::basic_string_view` values are supported.
+	 *
+	 * For invalid UTF input, see the heuristic in `Convert::Utf::CountCodePoints`.
+	 */
+	class MaxLength
+	{
+	public:
+		/**
+		 * @param maxLength Maximum allowed number of Unicode code points.
+		 * @param errorMessage Optional custom error message.
+		 */
+		constexpr MaxLength(const size_t maxLength, const char* errorMessage = nullptr) noexcept
+			: mMaxLength(maxLength)
+			, mErrorMessage(errorMessage)
+		{ }
+
+		template <class TValue>
+		std::optional<std::string> operator()(const TValue& value, SerializationResult result) const
+		{
+			using TActual = BitSerializer::Detail::nullable_value_t<TValue>;
+			static_assert(Convert::Detail::is_string_like_v<TActual>,
+				"BitSerializer. 'MaxLength' validator can only be used for string-like types.");
+
+			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
+			if (result != SerializationResult::Value) {
+				return std::nullopt;
+			}
+
+			const auto strView = Convert::ToStringView(BitSerializer::Detail::UnwrapNullable(value));
+			if (Convert::Utf::CountCodePoints(strView) <= mMaxLength) {
+				return std::nullopt;
+			}
+
+			if (mErrorMessage) {
+				return mErrorMessage;
+			}
+			return "Length must not exceed " + Convert::ToString(mMaxLength);
+		}
+
+	private:
+		size_t mMaxLength;
+		const char* mErrorMessage;
+	};
+
+	/**
 	 * @brief Validates that a string contains a valid email address.
 	 *
 	 * Supports most common formats defined by RFC 5322, excluding quoted strings,
@@ -871,6 +984,53 @@ namespace BitSerializer::Validate
 				(c >= static_cast<TChar>('A') && c <= static_cast<TChar>('F'));
 		}
 
+		const char* mErrorMessage;
+	};
+
+	/**
+	 * @brief Validates that all elements of a container are unique.
+	 *
+	 * Elements are compared with `operator==`; duplicates are reported as a validation error.
+	 * The check is O(n^2) and is intended for typically small arrays and containers.
+	 */
+	class Unique
+	{
+	public:
+		/**
+		 * @param errorMessage Optional custom error message.
+		 */
+		constexpr explicit Unique(const char* errorMessage = Detail::UniqueDefaultErrorMessage) noexcept
+			: mErrorMessage(errorMessage)
+		{ }
+
+		template <class TValue>
+		std::optional<std::string> operator()(const TValue& value, SerializationResult result) const
+		{
+			using TActual = BitSerializer::Detail::nullable_value_t<TValue>;
+			static_assert(is_iterable_v<TActual>,
+				"BitSerializer. 'Unique' validator can only be used for iterable container types.");
+
+			// Automatically pass if value is not loaded. "Required" validator should be used to check this case.
+			if (result != SerializationResult::Value) {
+				return std::nullopt;
+			}
+
+			const auto& actual = BitSerializer::Detail::UnwrapNullable(value);
+			const auto endIt = std::end(actual);
+			for (auto it = std::begin(actual); it != endIt; ++it)
+			{
+				auto nextIt = it;
+				for (++nextIt; nextIt != endIt; ++nextIt)
+				{
+					if (*it == *nextIt) {
+						return mErrorMessage ? mErrorMessage : Detail::UniqueDefaultErrorMessage;
+					}
+				}
+			}
+			return std::nullopt;
+		}
+
+	private:
 		const char* mErrorMessage;
 	};
 }

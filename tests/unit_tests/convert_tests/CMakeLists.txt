@@ -16,6 +16,7 @@ add_executable(${PROJECT_NAME}
     convert_traits_tests.cpp
     detect_encodings_fixture.h
     detect_encodings_tests.cpp
+    utf_code_points_tests.cpp
     utf8_encoding_tests.cpp
     utf16be_encoding_tests.cpp
     utf16le_encoding_tests.cpp

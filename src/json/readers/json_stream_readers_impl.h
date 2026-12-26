@@ -413,7 +413,7 @@ namespace BitSerializer::Json::Detail
 					}
 
 					const uint16_t codepoint = ParseHex4(inputData, pos, mLineNumber);
-					if (codepoint >= 0xD800 && codepoint <= 0xDBFF)
+					if (Convert::Utf::UnicodeTraits::IsHighSurrogate(codepoint))
 					{
 						// High surrogate: expect \uXXXX low surrogate immediately after
 						if (!ensureAvailable(10)) {
@@ -423,14 +423,15 @@ namespace BitSerializer::Json::Detail
 							throw ParsingException("Incomplete surrogate pair", mLineNumber, pos);
 						}
 						const uint16_t lowSurrogate = ParseHex4(inputData, pos + 6, mLineNumber);
-						if (lowSurrogate < 0xDC00 || lowSurrogate > 0xDFFF) {
+						if (!Convert::Utf::UnicodeTraits::IsLowSurrogate(lowSurrogate)) {
 							throw ParsingException("Invalid low surrogate", mLineNumber, pos + 6);
 						}
-						const uint32_t fullCp = 0x10000 + ((codepoint - 0xD800) << 10) + (lowSurrogate - 0xDC00);
+						const uint32_t fullCp = 0x10000 + ((codepoint - Convert::Utf::UnicodeTraits::HighSurrogatesStart) << 10)
+							+ (lowSurrogate - Convert::Utf::UnicodeTraits::LowSurrogatesStart);
 						AppendUtf8Codepoint(outValue, fullCp);
 						pos += 10; // Skip \uXXXX\uYYYY
 					}
-					else if (codepoint >= 0xDC00 && codepoint <= 0xDFFF)
+					else if (Convert::Utf::UnicodeTraits::IsLowSurrogate(codepoint))
 					{
 						// Lone low surrogate without preceding high surrogate
 						throw ParsingException("Invalid surrogate pair", mLineNumber, pos);

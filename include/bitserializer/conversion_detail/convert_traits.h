@@ -14,29 +14,6 @@
 namespace BitSerializer::Convert::Detail
 {
 	/**
-	 * @brief Determines whether a type can be converted to `std::basic_string_view`.
-	 *
-	 * Checks if the type `T` supports conversion via the `StringViewOf(...)` function.
-	 */
-	template <typename T>
-	struct is_convertible_to_string_view
-	{
-	private:
-		template <typename TObj>
-		static decltype(StringViewOf(std::declval<TObj>()), std::true_type()) test(int);
-
-		template <typename>
-		static std::false_type test(...);
-
-	public:
-		using type = decltype(test<T>(0));
-		enum { value = type::value };
-	};
-
-	template <typename T>
-	constexpr bool is_convertible_to_string_view_v = is_convertible_to_string_view<T>::value;
-
-	/**
 	 * @brief Determines whether a conversion from `TSource` to `TTarget` is supported.
 	 */
 	template <typename TSource, typename TTarget>

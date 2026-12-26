@@ -244,7 +244,7 @@ namespace BitSerializer::Convert::Utf
 				{
 					const auto ch = static_cast<uint8_t>(mRawBytes[rawOffset])
 						| (static_cast<uint8_t>(mRawBytes[rawOffset + 1]) << 8);
-					if (ch >= UnicodeTraits::HighSurrogatesStart && ch <= UnicodeTraits::HighSurrogatesEnd)
+					if (UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(ch)))
 					{
 						return 4;
 					}
@@ -260,7 +260,7 @@ namespace BitSerializer::Convert::Utf
 				{
 					const auto ch = (static_cast<uint8_t>(mRawBytes[rawOffset]) << 8)
 						| static_cast<uint8_t>(mRawBytes[rawOffset + 1]);
-					if (ch >= UnicodeTraits::HighSurrogatesStart && ch <= UnicodeTraits::HighSurrogatesEnd)
+					if (UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(ch)))
 					{
 						return 4;
 					}

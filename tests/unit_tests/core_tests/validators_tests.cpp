@@ -3,11 +3,17 @@
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
 #include <gtest/gtest.h>
+#include <array>
 #include <limits>
+#include <list>
 #include <memory>
+#include <regex>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vector>
 #include "bitserializer/validate.h"
+#include "bitserializer/validate/std/regex.h"
 #include "testing_tools/string_like_test_types.h"
 
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
@@ -1133,6 +1139,474 @@ TEST(ValidatorMaxSize, ShouldSupportOptionalAndSmartPointers)
 }
 
 //-----------------------------------------------------------------------------
+// Tests for 'MinLength' validator
+//-----------------------------------------------------------------------------
+TEST(ValidatorMinLength, ShouldCountAsciiCharacters)
+{
+	// Arrange
+	const auto validator = Validate::MinLength(3);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string("abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string(), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMinLength, ShouldCountUtf8CodePoints)
+{
+	// Arrange
+	const auto validator = Validate::MinLength(2);
+	const std::string twoCodePoints = "a\xC3\xA9"; // "a" + U+00E9, 3 bytes
+	const std::string emoji = "\xF0\x9F\x98\x80"; // U+1F600, 4 bytes
+
+	// Act / Assert
+	EXPECT_FALSE(validator(twoCodePoints, SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("a"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(emoji, SerializationResult::Value).has_value());
+	EXPECT_FALSE(Validate::MinLength(1)(emoji, SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMinLength, ShouldCountUtf16SurrogatePairsAsOneCodePoint)
+{
+	// Arrange
+	std::u16string emoji(1, static_cast<char16_t>(0xD83D));
+	emoji.push_back(static_cast<char16_t>(0xDE00));
+	const std::u16string bmp = u"\u00E9";
+
+	// Act / Assert
+	EXPECT_FALSE(Validate::MinLength(1)(emoji, SerializationResult::Value).has_value());
+	EXPECT_TRUE(Validate::MinLength(2)(emoji, SerializationResult::Value).has_value());
+	EXPECT_FALSE(Validate::MinLength(1)(bmp, SerializationResult::Value).has_value());
+	EXPECT_TRUE(Validate::MinLength(2)(bmp, SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMinLength, ShouldCountUtf32CodePoints)
+{
+	// Arrange
+	const std::u32string emoji = U"\U0001F600";
+
+	// Act / Assert
+	EXPECT_FALSE(Validate::MinLength(1)(emoji, SerializationResult::Value).has_value());
+	EXPECT_TRUE(Validate::MinLength(2)(emoji, SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMinLength, ShouldSupportWideAndStringLikeTypes)
+{
+	// Arrange
+	const auto validator = Validate::MinLength(2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::wstring(L"abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::wstring(L"a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestStringLikeType("abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(TestStringLikeType("a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestStdStringLikeType("abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(TestStdStringLikeType("a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestWStringLikeType(L"abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(TestWStringLikeType(L"a"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMinLength, ShouldSupportStringViews)
+{
+	// Arrange
+	const auto validator = Validate::MinLength(2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string_view("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string_view("a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u16string_view(u"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::u16string_view(u"a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u32string_view(U"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::u32string_view(U"a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::wstring_view(L"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::wstring_view(L"a"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMinLength, ShouldUseDocumentedHeuristicForInvalidUtf)
+{
+	// Arrange
+	const std::string truncated = "\xC3";
+	const std::string strayContinuation = "\x80";
+	const std::u16string loneHighSurrogate(1, static_cast<char16_t>(0xD83D));
+
+	// Act / Assert
+	EXPECT_FALSE(Validate::MinLength(1)(truncated, SerializationResult::Value).has_value());
+	EXPECT_TRUE(Validate::MinLength(2)(truncated, SerializationResult::Value).has_value());
+	EXPECT_TRUE(Validate::MinLength(1)(strayContinuation, SerializationResult::Value).has_value());
+	EXPECT_FALSE(Validate::MaxLength(0)(strayContinuation, SerializationResult::Value).has_value());
+	EXPECT_FALSE(Validate::MinLength(1)(loneHighSurrogate, SerializationResult::Value).has_value());
+	EXPECT_TRUE(Validate::MinLength(2)(loneHighSurrogate, SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMinLength, ShouldReturnCustomErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::MinLength(3, "Custom error message");
+
+	// Act
+	const auto result = validator(std::string("ab"), SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Custom error message", result.value());
+}
+
+TEST(ValidatorMinLength, ShouldReturnDefaultErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::MinLength(3);
+
+	// Act
+	const auto result = validator(std::string("ab"), SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Length must be at least 3", result.value());
+}
+
+TEST(ValidatorMinLength, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::MinLength(2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), SerializationResult::Absent).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::make_shared<std::string>("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::make_shared<std::string>("a"), SerializationResult::Value).has_value());
+}
+
+//-----------------------------------------------------------------------------
+// Tests for 'MaxLength' validator
+//-----------------------------------------------------------------------------
+TEST(ValidatorMaxLength, ShouldCountAsciiCharacters)
+{
+	// Arrange
+	const auto validator = Validate::MaxLength(2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string("ab"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::string("a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::string(), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("abc"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMaxLength, ShouldCountUtf8CodePoints)
+{
+	// Arrange
+	const auto validator = Validate::MaxLength(1);
+	const std::string emoji = "\xF0\x9F\x98\x80"; // U+1F600, 4 bytes
+
+	// Act / Assert
+	EXPECT_FALSE(validator(emoji, SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("a\xC3\xA9"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(Validate::MaxLength(2)(std::string("a\xC3\xA9"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("ab"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMaxLength, ShouldCountUtf16SurrogatePairsAsOneCodePoint)
+{
+	// Arrange
+	std::u16string emoji(1, static_cast<char16_t>(0xD83D));
+	emoji.push_back(static_cast<char16_t>(0xDE00));
+
+	// Act / Assert
+	EXPECT_FALSE(Validate::MaxLength(1)(emoji, SerializationResult::Value).has_value());
+	EXPECT_TRUE(Validate::MaxLength(1)(std::u16string(u"ab"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMaxLength, ShouldSupportWideAndStringLikeTypes)
+{
+	// Arrange
+	const auto validator = Validate::MaxLength(2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::wstring(L"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::wstring(L"abc"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestStringLikeType("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(TestStringLikeType("abc"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestStdStringLikeType("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(TestStdStringLikeType("abc"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestWStringLikeType(L"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(TestWStringLikeType(L"abc"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMaxLength, ShouldSupportStringViews)
+{
+	// Arrange
+	const auto validator = Validate::MaxLength(2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string_view("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string_view("abc"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u16string_view(u"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::u16string_view(u"abc"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u32string_view(U"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::u32string_view(U"abc"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::wstring_view(L"ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::wstring_view(L"abc"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorMaxLength, ShouldReturnCustomErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::MaxLength(2, "Custom error message");
+
+	// Act
+	const auto result = validator(std::string("abc"), SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Custom error message", result.value());
+}
+
+TEST(ValidatorMaxLength, ShouldReturnDefaultErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::MaxLength(2);
+
+	// Act
+	const auto result = validator(std::string("abc"), SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Length must not exceed 2", result.value());
+}
+
+TEST(ValidatorMaxLength, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::MaxLength(2);
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), SerializationResult::Absent).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("abc"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::make_shared<std::string>("ab"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::make_shared<std::string>("abc"), SerializationResult::Value).has_value());
+}
+
+//-----------------------------------------------------------------------------
+// Tests for 'Regex' validator
+//-----------------------------------------------------------------------------
+TEST(ValidatorRegex, ShouldThrowOnInvalidPattern)
+{
+	EXPECT_THROW(Validate::Regex("("), std::regex_error);
+}
+
+TEST(ValidatorRegex, ShouldSearchAnywhereByDefault)
+{
+	// Arrange
+	const auto validator = Validate::Regex("[0-9]+");
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string("abc123def"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("abcdef"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string(), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorRegex, ShouldSupportAnchors)
+{
+	// Arrange
+	const auto validator = Validate::Regex("^[a-z]{2,4}$");
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string("abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("abcdef"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("1abc"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorRegex, ShouldSupportDifferentStringTypes)
+{
+	// Arrange
+	const auto validator = Validate::Regex("^[0-9]+$");
+
+	// Act / Assert
+	EXPECT_FALSE(validator("123", SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::string("123"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u16string(u"123"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u32string(U"123"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::wstring(L"123"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestStringLikeType("123"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestStdStringLikeType("123"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(TestWStringLikeType(L"123"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("12a"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::u16string(u"12a"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::wstring(L"12a"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorRegex, ShouldSupportStringViews)
+{
+	// Arrange
+	const auto validator = Validate::Regex("^[0-9]+$");
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string_view("123"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string_view("12a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u16string_view(u"123"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::u16string_view(u"12a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u32string_view(U"123"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::u32string_view(U"12a"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::wstring_view(L"123"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::wstring_view(L"12a"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorRegex, ShouldMatchUtf8PatternsForWideStrings)
+{
+	// Arrange
+	const auto validator = Validate::Regex("\xC3\xA9");
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::string("caf\xC3\xA9"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::u16string(u"caf\u00E9"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::string("cafe"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorRegex, ShouldReturnCustomErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::Regex("^[a-z]+$", "Custom error message");
+
+	// Act
+	const auto result = validator(std::string("123"), SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Custom error message", result.value());
+}
+
+TEST(ValidatorRegex, ShouldReturnDefaultErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::Regex("^[a-z]+$");
+
+	// Act
+	const auto result = validator(std::string("123"), SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Value does not match pattern", result.value());
+}
+
+TEST(ValidatorRegex, ShouldSupportNullable)
+{
+	// Arrange
+	const auto validator = Validate::Regex("^[a-z]+$");
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::string>(), SerializationResult::Absent).has_value());
+	EXPECT_FALSE(validator(std::optional<std::string>("abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::optional<std::string>("123"), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::make_shared<std::string>("abc"), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::make_shared<std::string>("123"), SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorRegex, ShouldFallbackToDefaultMessageWhenCustomMessageIsNull)
+{
+	// Arrange
+	const auto validator = Validate::Regex("^[a-z]+$", nullptr);
+
+	// Act
+	const auto result = validator(std::string("123"), SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Value does not match pattern", result.value());
+}
+
+TEST(ValidatorRegex, ShouldReplaceInvalidUtf16SurrogateWithReplacementCharacter)
+{
+	// Arrange
+	const std::u16string loneLowSurrogate(1, static_cast<char16_t>(0xDE00));
+	const std::u16string loneHighSurrogate(1, static_cast<char16_t>(0xD83D));
+
+	// Act / Assert
+	EXPECT_FALSE(Validate::Regex("\xEF\xBF\xBD")(loneLowSurrogate, SerializationResult::Value).has_value());
+	EXPECT_FALSE(Validate::Regex("^$")(loneHighSurrogate, SerializationResult::Value).has_value());
+}
+
+//-----------------------------------------------------------------------------
+// Tests for 'Unique' validator
+//-----------------------------------------------------------------------------
+TEST(ValidatorUnique, ShouldPassForEmptyAndSingleElementContainers)
+{
+	// Arrange
+	const auto validator = Validate::Unique();
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::vector<int>(), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::vector<int>{ 1 }, SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::list<int>(), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::array<int, 1>{ 1 }, SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorUnique, ShouldDetectDuplicates)
+{
+	// Arrange
+	const auto validator = Validate::Unique();
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::vector<int>{ 1, 2, 3 }, SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::vector<int>{ 1, 2, 1 }, SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::list<std::string>{ "a", "b", "a" }, SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::list<std::string>{ "a", "b", "c" }, SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::vector<std::optional<int>>{ std::nullopt, std::nullopt }, SerializationResult::Value).has_value());
+}
+
+TEST(ValidatorUnique, ShouldReturnCustomErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::Unique("Custom error message");
+
+	// Act
+	const auto result = validator(std::vector<int>{ 1, 1 }, SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Custom error message", result.value());
+}
+
+TEST(ValidatorUnique, ShouldReturnDefaultErrorMessage)
+{
+	// Arrange
+	const auto validator = Validate::Unique();
+
+	// Act
+	const auto result = validator(std::vector<int>{ 1, 1 }, SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Items must be unique", result.value());
+}
+
+TEST(ValidatorUnique, ShouldFallbackToDefaultMessageWhenCustomMessageIsNull)
+{
+	// Arrange
+	const auto validator = Validate::Unique(nullptr);
+
+	// Act
+	const auto result = validator(std::vector<int>{ 1, 1 }, SerializationResult::Value);
+
+	// Assert
+	ASSERT_TRUE(result.has_value());
+	EXPECT_EQ("Items must be unique", result.value());
+}
+
+TEST(ValidatorUnique, ShouldSupportOptionalAndSmartPointers)
+{
+	// Arrange
+	const auto validator = Validate::Unique();
+
+	// Act / Assert
+	EXPECT_FALSE(validator(std::optional<std::vector<int>>(), SerializationResult::Absent).has_value());
+	EXPECT_FALSE(validator(std::optional<std::vector<int>>(std::vector<int>{ 1, 2 }), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::optional<std::vector<int>>(std::vector<int>{ 1, 2, 1 }), SerializationResult::Value).has_value());
+	EXPECT_FALSE(validator(std::make_shared<std::vector<int>>(std::vector<int>{ 1, 2 }), SerializationResult::Value).has_value());
+	EXPECT_TRUE(validator(std::make_shared<std::vector<int>>(std::vector<int>{ 1, 2, 1 }), SerializationResult::Value).has_value());
+}
+
+//-----------------------------------------------------------------------------
 // Tests for 'Email' validator
 //-----------------------------------------------------------------------------
 TEST(ValidatorEmail, TestDifferentStringTypes)
@@ -1487,6 +1961,10 @@ TEST(ValidatorStatuses, ShouldSkipNonValueStatusesForBuiltInValidators)
 	ExpectValidatorSkipsNonValueStatuses(Validate::MultipleOf(5), 7);
 	ExpectValidatorSkipsNonValueStatuses(Validate::MinSize(5), std::string("1"));
 	ExpectValidatorSkipsNonValueStatuses(Validate::MaxSize(5), std::string("123456"));
+	ExpectValidatorSkipsNonValueStatuses(Validate::MinLength(5), std::string("1"));
+	ExpectValidatorSkipsNonValueStatuses(Validate::MaxLength(1), std::string("123456"));
+	ExpectValidatorSkipsNonValueStatuses(Validate::Regex("^[0-9]+$"), std::string("abc"));
+	ExpectValidatorSkipsNonValueStatuses(Validate::Unique(), std::vector<int>{ 1, 1 });
 	ExpectValidatorSkipsNonValueStatuses(Validate::Email(), std::string("invalid"));
 	ExpectValidatorSkipsNonValueStatuses(Validate::PhoneNumber(), std::string("invalid"));
 	ExpectValidatorSkipsNonValueStatuses(Validate::Uuid(), std::string("invalid"));
@@ -1503,6 +1981,10 @@ TEST(ValidatorStatuses, ShouldSkipEmptyNullableForNullStatus)
 	EXPECT_FALSE(Validate::MultipleOf(5)(std::optional<int>(), nullStatus).has_value());
 	EXPECT_FALSE(Validate::MinSize(5)(std::optional<std::string>(), nullStatus).has_value());
 	EXPECT_FALSE(Validate::MaxSize(5)(std::optional<std::string>(), nullStatus).has_value());
+	EXPECT_FALSE(Validate::MinLength(5)(std::optional<std::string>(), nullStatus).has_value());
+	EXPECT_FALSE(Validate::MaxLength(5)(std::optional<std::string>(), nullStatus).has_value());
+	EXPECT_FALSE(Validate::Regex("^[a-z]+$")(std::optional<std::string>(), nullStatus).has_value());
+	EXPECT_FALSE(Validate::Unique()(std::optional<std::vector<int>>(), nullStatus).has_value());
 	EXPECT_FALSE(Validate::Email()(std::optional<std::string>(), nullStatus).has_value());
 	EXPECT_FALSE(Validate::PhoneNumber()(std::optional<std::string>(), nullStatus).has_value());
 	EXPECT_FALSE(Validate::Uuid()(std::optional<std::string>(), nullStatus).has_value());

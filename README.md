@@ -1048,7 +1048,7 @@ BITSERIALIZER_DECLARE_STRING_TYPE(MyString)
 
 The macro relies on the [convert sub-module](docs/bitserializer_convert.md) so that string types can also be used as keys, for example it allows serialization of `std::map<MyString, int>` where `MyString` is used as a key.
 
-Registered string-like types are also supported by the string validators (`Email`, `PhoneNumber`, `Uuid`, `MinSize`, `MaxSize`) and refiners (`TrimWhitespace`, `ToLowerCase`, `ToUpperCase`), so you can validate and normalize them directly:
+Registered string-like types are also supported by the string validators (`Email`, `PhoneNumber`, `Uuid`, `Regex` — include `bitserializer/validate/std/regex.h` — `MinLength`, `MaxLength`, `MinSize`, `MaxSize`) and refiners (`TrimWhitespace`, `ToLowerCase`, `ToUpperCase`), so you can validate and normalize them directly:
 ```cpp
 archive << KeyValue("PhoneNumber", mPhoneNumber, Refine::TrimWhitespace(), Validate::PhoneNumber());
 archive << KeyValue("Id", mId, Validate::Uuid());
@@ -1717,9 +1717,22 @@ All validators are declared in the `BitSerializer::Validate` namespace (except `
 | `MultipleOf(divisor, errorMessage = nullptr)` | Validates that value is a multiple of divisor (supports integer and floating-point types with epsilon-based comparison) |
 | `MinSize(minSize, errorMessage = nullptr)` | Ensures containers or strings meet minimum size requirements |
 | `MaxSize(maxSize, errorMessage = nullptr)` | Ensures containers or strings do not exceed maximum size |
+| `MinLength(minLength, errorMessage = nullptr)` | Ensures strings contain at least the specified number of Unicode code points |
+| `MaxLength(maxLength, errorMessage = nullptr)` | Ensures strings contain at most the specified number of Unicode code points |
+| `Regex(pattern, errorMessage = "Value does not match pattern")` | Validates that a string matches an ECMAScript regular expression (`std::regex`); the pattern is searched anywhere in the string |
+| `Unique(errorMessage = "Items must be unique")` | Ensures all elements of a container are unique (compared with `operator==`) |
 | `Email(errorMessage = nullptr)`            | Validates email format per RFC standards (excluding quoted parts, comments, SMTPUTF8, and IP domains) |
 | `PhoneNumber(minDigits = 7, maxDigits = 15, plusRequired = true, errorMessage = nullptr)` | Validates international phone number format with configurable digit constraints |
 | `Uuid(errorMessage = nullptr)` | Validates UUID format according to RFC 4122/RFC 9562 |
+
+> [!NOTE]
+> `MinLength` and `MaxLength` count Unicode code points for string-like types: UTF-8 sequences, UTF-16 surrogate pairs and UTF-32 code units are decoded according to the character type. An unpaired UTF-16 surrogate code unit counts as one code point. For invalid UTF-8 the count uses a heuristic: each non-continuation byte counts as one code point and a stray continuation byte counts as zero. `MinSize` and `MaxSize` keep their character-unit and container-element semantics (for example, for `minItems`/`maxItems`).
+
+> [!NOTE]
+> `Regex` uses `std::regex` with the ECMAScript grammar and searches for a match anywhere in the string; use `^` and `$` for full-string matching. Patterns are UTF-8 strings; wide, UTF-16 and UTF-32 values are transcoded to UTF-8 before matching, so Unicode-specific ECMA-262 semantics beyond the `std::regex` implementation are not guaranteed. Invalid UTF-16 sequences are handled by the transcoding skip policy: invalid surrogate code units are usually replaced with U+FFFD, and an unterminated surrogate pair can be dropped. UTF-32 input is encoded without validating its code units. The pattern is compiled when the validator is constructed; reuse the validator in hot loops. An invalid pattern throws `std::regex_error` when the validator is constructed. `Validate::Regex` is declared in `bitserializer/validate/std/regex.h`, which is not included by `bit_serializer.h`; include it explicitly when using this validator.
+
+> [!NOTE]
+> `Unique` compares elements with `operator==` and uses an O(n^2) check intended for typically small arrays and containers.
 
 > [!NOTE]
 > Comparison validators (`GreaterThan`, `LessThan`, etc.) support any type that implements the corresponding comparison operators, including `std::chrono` time points and durations. Mixed-type arithmetic operands are compared without truncation or signed/unsigned wraparound; non-arithmetic types use their normal comparison operators.

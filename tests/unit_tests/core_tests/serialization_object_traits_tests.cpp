@@ -4,6 +4,7 @@
 *******************************************************************************/
 #include <gtest/gtest.h>
 #include <sstream>
+#include <array>
 #include <vector>
 #include <list>
 #include <map>
@@ -74,6 +75,17 @@ TEST(SerializationObjectTraits, ShouldCheckThatTypeIsEnumerable) {
 
 	const bool testResult3 = is_enumerable_v<TestNotSerializableClass>;
 	EXPECT_FALSE(testResult3);
+}
+
+TEST(SerializationObjectTraits, ShouldCheckThatTypeIsIterable) {
+	EXPECT_TRUE(is_iterable_v<std::vector<int>>);
+	EXPECT_TRUE(is_iterable_v<std::list<int>>);
+	EXPECT_TRUE((is_iterable_v<std::array<int, 2>>));
+	EXPECT_TRUE(is_iterable_v<std::string>);
+	EXPECT_TRUE(is_iterable_v<int[3]>);
+
+	EXPECT_FALSE(is_iterable_v<TestNotSerializableClass>);
+	EXPECT_FALSE(is_iterable_v<int>);
 }
 
 TEST(SerializationObjectTraits, ShouldCheckThatTypeIsEnumerableOfType) {

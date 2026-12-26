@@ -8,6 +8,7 @@
 #include <istream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <cstring>
 #include <type_traits>
 #include "bitserializer/common/memory.h"
@@ -98,6 +99,16 @@ namespace BitSerializer::Convert::Utf
 		{
 			return sym >= HighSurrogatesStart && sym <= LowSurrogatesEnd;
 		}
+
+		constexpr bool IsHighSurrogate(const uint16_t sym) noexcept
+		{
+			return sym >= HighSurrogatesStart && sym <= HighSurrogatesEnd;
+		}
+
+		constexpr bool IsLowSurrogate(const uint16_t sym) noexcept
+		{
+			return sym >= LowSurrogatesStart && sym <= LowSurrogatesEnd;
+		}
 	}
 
 	namespace Detail
@@ -172,6 +183,28 @@ namespace BitSerializer::Convert::Utf
 		static constexpr UtfType utfType = UtfType::Utf8;
 		static constexpr char bom[] = { '\xEF', '\xBB', '\xBF' };
 		static constexpr Memory::Endian endianness = Memory::Endian::native;
+
+		/**
+		 * @brief Counts Unicode code points in a UTF-8 sequence.
+		 *
+		 * Continuation bytes are not counted.
+		 * For invalid UTF-8, each non-continuation byte counts as one code point and a stray continuation byte counts as zero.
+		 */
+		template <typename TInIt>
+		[[nodiscard]] static size_t CountCodePoints(TInIt in, const TInIt& end) noexcept
+		{
+			static_assert(sizeof(std::remove_cv_t<std::remove_reference_t<decltype(*in)>>) == sizeof(char_type),
+				"The input sequence must be 8-bit characters");
+			size_t count = 0;
+			for (; in != end; ++in)
+			{
+				const auto byte = static_cast<uint8_t>(*in);
+				if ((byte & 0xC0) != 0x80) {
+					++count;
+				}
+			}
+			return count;
+		}
 
 		/**
 		 * @brief Decodes UTF-8 into UTF-16 or UTF-32.
@@ -301,7 +334,7 @@ namespace BitSerializer::Convert::Utf
 					if (UnicodeTraits::IsInSurrogatesRange(sym))
 					{
 						// Low surrogate character cannot be first and should present second part
-						if (sym >= UnicodeTraits::LowSurrogatesStart)
+						if (UnicodeTraits::IsLowSurrogate(static_cast<uint16_t>(sym)))
 						{
 							++invalidSequencesCount;
 							if (!Detail::HandleEncodingError(outStr, errorPolicy, errorMark)) {
@@ -317,7 +350,7 @@ namespace BitSerializer::Convert::Utf
 						}
 						// Surrogate characters are always written as pairs (low follows after high)
 						const char16_t low = *in;
-						if (low >= UnicodeTraits::LowSurrogatesStart && low <= UnicodeTraits::LowSurrogatesEnd)
+						if (UnicodeTraits::IsLowSurrogate(static_cast<uint16_t>(low)))
 						{
 							sym = 0x10000 + ((sym & 0x3FF) << 10 | (low & 0x3FF));
 							++in;
@@ -375,6 +408,34 @@ namespace BitSerializer::Convert::Utf
 		static constexpr Memory::Endian endianness = Memory::Endian::native;
 
 		/**
+		 * @brief Counts Unicode code points in a UTF-16 sequence.
+		 *
+		 * A valid surrogate pair counts as one code point.
+		 * An unpaired surrogate code unit counts as one code point.
+		 */
+		template <typename TInIt>
+		[[nodiscard]] static size_t CountCodePoints(TInIt in, const TInIt& end) noexcept
+		{
+			static_assert(sizeof(std::remove_cv_t<std::remove_reference_t<decltype(*in)>>) == sizeof(char_type),
+				"The input sequence must be 16-bit characters");
+			size_t count = 0;
+			while (in != end)
+			{
+				const auto unit = static_cast<uint16_t>(*in);
+				++in;
+				if (UnicodeTraits::IsHighSurrogate(unit) && in != end)
+				{
+					const auto next = static_cast<uint16_t>(*in);
+					if (UnicodeTraits::IsLowSurrogate(next)) {
+						++in;
+					}
+				}
+				++count;
+			}
+			return count;
+		}
+
+		/**
 		 * @brief Decodes UTF-16 to UTF-32, UTF-16 (copies 'as is') or UTF-8.
 		 */
 		template<typename TInIt, typename TOutChar, typename TAllocator>
@@ -400,7 +461,7 @@ namespace BitSerializer::Convert::Utf
 					if constexpr (sizeof(TOutChar) == sizeof(char16_t))
 					{
 						// Do not copy only first part of surrogate pair
-						if (in == end && (sym >= UnicodeTraits::HighSurrogatesStart && sym < UnicodeTraits::HighSurrogatesEnd)) {
+						if (in == end && UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(sym))) {
 							return UtfEncodingResult(UtfEncodingErrorCode::UnexpectedEnd, startTailPos, 0);
 						}
 					}
@@ -410,7 +471,7 @@ namespace BitSerializer::Convert::Utf
 						if (UnicodeTraits::IsInSurrogatesRange(sym))
 						{
 							// Low surrogate character cannot be first and should present second part
-							if (sym >= UnicodeTraits::LowSurrogatesStart)
+							if (UnicodeTraits::IsLowSurrogate(static_cast<uint16_t>(sym)))
 							{
 								++invalidSequencesCount;
 								if (!Detail::HandleEncodingError(outStr, errorPolicy, errorMark)) {
@@ -426,7 +487,7 @@ namespace BitSerializer::Convert::Utf
 							}
 							// Surrogate characters are always written as pairs (low follows after high)
 							const char16_t low = *in;
-							if (low >= UnicodeTraits::LowSurrogatesStart && low <= UnicodeTraits::LowSurrogatesEnd)
+							if (UnicodeTraits::IsLowSurrogate(static_cast<uint16_t>(low)))
 							{
 								sym = 0x10000 + ((sym & 0x3FF) << 10 | (low & 0x3FF));
 								++in;
@@ -471,14 +532,14 @@ namespace BitSerializer::Convert::Utf
 					const uint32_t sym = static_cast<uint16_t>(*in);
 					++in;
 
-					if (sym >= UnicodeTraits::HighSurrogatesStart && sym <= UnicodeTraits::HighSurrogatesEnd)
+					if (UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(sym)))
 					{
 						// A high surrogate must be immediately followed by a low surrogate
 						if (in == end) {
 							return UtfEncodingResult(UtfEncodingErrorCode::UnexpectedEnd, startTailPos, invalidSequencesCount);
 						}
 						const uint32_t lowSym = static_cast<uint16_t>(*in);
-						if (lowSym < UnicodeTraits::LowSurrogatesStart || lowSym > UnicodeTraits::LowSurrogatesEnd)
+						if (!UnicodeTraits::IsLowSurrogate(static_cast<uint16_t>(lowSym)))
 						{
 							++invalidSequencesCount;
 							if (!Detail::HandleEncodingError(outStr, errorPolicy, errorMark)) {
@@ -493,7 +554,7 @@ namespace BitSerializer::Convert::Utf
 					}
 
 					// A low surrogate cannot start a valid sequence
-					if (sym >= UnicodeTraits::LowSurrogatesStart && sym <= UnicodeTraits::LowSurrogatesEnd)
+					if (UnicodeTraits::IsLowSurrogate(static_cast<uint16_t>(sym)))
 					{
 						++invalidSequencesCount;
 						if (!Detail::HandleEncodingError(outStr, errorPolicy, errorMark)) {
@@ -631,6 +692,17 @@ namespace BitSerializer::Convert::Utf
 		static constexpr UtfType utfType = Memory::Endian::native == Memory::Endian::little ? UtfType::Utf32le : UtfType::Utf32be;
 		static constexpr char bom[] = { '\xFF', '\xFE', '\x00', '\x00' };
 		static constexpr Memory::Endian endianness = Memory::Endian::native;
+
+		/**
+		 * @brief Counts Unicode code points in a UTF-32 sequence.
+		 */
+		template <typename TInIt>
+		[[nodiscard]] static size_t CountCodePoints(TInIt in, const TInIt& end) noexcept
+		{
+			static_assert(sizeof(std::remove_cv_t<std::remove_reference_t<decltype(*in)>>) == sizeof(char_type),
+				"The input sequence must be 32-bit characters");
+			return static_cast<size_t>(std::distance(in, end));
+		}
 
 		/**
 		 * @brief Decodes UTF-32 to UTF-32 (copies 'as is'), UTF-16 or UTF-8.
@@ -844,6 +916,32 @@ namespace BitSerializer::Convert::Utf
 		UtfEncodingErrorPolicy errorPolicy = UtfEncodingErrorPolicy::Skip, const TOutChar* errorMark = Detail::GetDefaultErrorMark<TOutChar>())
 	{
 		return Transcode(sourceStr.cbegin(), sourceStr.cend(), outStr, errorPolicy, errorMark);
+	}
+
+	/**
+	 * @brief Counts Unicode code points in a string view.
+	 *
+	 * The character width selects the UTF-8, UTF-16 or UTF-32 implementation.
+	 */
+	template <typename TChar>
+	[[nodiscard]] size_t CountCodePoints(const std::basic_string_view<TChar> sourceStr) noexcept
+	{
+		using TValue = std::remove_cv_t<TChar>;
+		if constexpr (sizeof(TValue) == sizeof(Utf8::char_type)) {
+			return Utf8::CountCodePoints(sourceStr.cbegin(), sourceStr.cend());
+		}
+		else if constexpr (sizeof(TValue) == sizeof(Utf16::char_type)) {
+			return Utf16::CountCodePoints(sourceStr.cbegin(), sourceStr.cend());
+		}
+		else if constexpr (sizeof(TValue) == sizeof(Utf32::char_type)) {
+			return Utf32::CountCodePoints(sourceStr.cbegin(), sourceStr.cend());
+		}
+		else
+		{
+			static_assert(sizeof(TValue) == 1 || sizeof(TValue) == 2 || sizeof(TValue) == 4,
+				"BitSerializer. Unsupported character size.");
+			return 0;
+		}
 	}
 
 	/**

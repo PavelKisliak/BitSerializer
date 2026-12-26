@@ -11,6 +11,9 @@
     - `Required()` accepts an explicit `null` for nullable-capable targets, but not for non-nullable types.
     - `Validate::NotNull()` rejects an explicit `null` for any target type.
     - `Fallback()` applies to absent fields and values skipped by a `Skip` policy; an explicit `null` is preserved.
+- `Validate::MinLength()` and `Validate::MaxLength()` count Unicode code points for string-like types.
+- `Validate::Regex()` validates strings against ECMAScript patterns using `std::regex` (`bitserializer/validate/std/regex.h`).
+- `Validate::Unique()` validates that container elements are unique.
 
 ### Breaking changes
 - Validators and refiners receive `SerializationResult`; custom validators and refiners need updating.

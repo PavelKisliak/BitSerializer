@@ -229,6 +229,21 @@ TEST(UtfTranscodeTest, TranscodeUtf16ToUtf8WithInvalidSurrogatePairAndThrowPolic
 
 // Transcode() uses a fast path for identical string types and skips validation,
 // so the UTF-16 encoder is tested directly here.
+TEST(Utf16DecodeTest, ShouldHandleUnexpectedEndForBoundaryHighSurrogateAtEndWhenDecodeToUtf16)
+{
+	// Arrange
+	const std::u16string source{ Convert::Utf::UnicodeTraits::HighSurrogatesEnd };
+	std::u16string outString;
+
+	// Act
+	const auto result = Convert::Utf::Utf16::Decode(std::begin(source), std::end(source), outString);
+
+	// Assert
+	EXPECT_FALSE(result);
+	EXPECT_EQ(Convert::Utf::UtfEncodingErrorCode::UnexpectedEnd, result.errorCode);
+	EXPECT_TRUE(outString.empty());
+}
+
 TEST(Utf16EncodeTest, ShouldEncodeValidSurrogatePair)
 {
 	// Arrange

@@ -591,21 +591,22 @@ namespace BitSerializer::Json::Detail
 					}
 
 					const uint16_t codepoint = ParseHex4(inputData, pos, line);
-					if (codepoint >= 0xD800 && codepoint <= 0xDBFF)
+					if (Convert::Utf::UnicodeTraits::IsHighSurrogate(codepoint))
 					{
 						// High surrogate: expect \uXXXX low surrogate immediately after
 						if (pos + 10 > size || inputData[pos + 4] != '\\' || inputData[pos + 5] != 'u') {
 							throw ParsingException("Incomplete surrogate pair", line, pos);
 						}
 						const uint16_t lowSurrogate = ParseHex4(inputData, pos + 6, line);
-						if (lowSurrogate < 0xDC00 || lowSurrogate > 0xDFFF) {
+						if (!Convert::Utf::UnicodeTraits::IsLowSurrogate(lowSurrogate)) {
 							throw ParsingException("Invalid low surrogate", line, pos + 6);
 						}
-						const uint32_t fullCp = 0x10000 + ((codepoint - 0xD800) << 10) + (lowSurrogate - 0xDC00);
+						const uint32_t fullCp = 0x10000 + ((codepoint - Convert::Utf::UnicodeTraits::HighSurrogatesStart) << 10)
+							+ (lowSurrogate - Convert::Utf::UnicodeTraits::LowSurrogatesStart);
 						AppendUtf8Codepoint(buffer, fullCp);
 						pos += 10; // Skip \uXXXX\uYYYY
 					}
-					else if (codepoint >= 0xDC00 && codepoint <= 0xDFFF)
+					else if (Convert::Utf::UnicodeTraits::IsLowSurrogate(codepoint))
 					{
 						// Lone low surrogate without preceding high surrogate
 						throw ParsingException("Invalid surrogate pair", line, pos);

@@ -124,6 +124,21 @@ TEST(ConvertTraits, ShouldDetectStringLikeTypesRegisteredViaMacro)
 	EXPECT_FALSE(Convert::Detail::is_string_type_v<int>);
 }
 
+TEST(ConvertTraits, ShouldDetectReadOnlyStringLikeTypes)
+{
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<std::string>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<std::wstring>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<TestStringLikeType>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<TestStdStringLikeType>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<TestWStringLikeType>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<const char*>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<const char16_t*>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<std::string_view>);
+	EXPECT_TRUE(Convert::Detail::is_string_like_v<std::u16string_view>);
+	EXPECT_FALSE(Convert::Detail::is_string_like_v<NotConvertibleFixture>);
+	EXPECT_FALSE(Convert::Detail::is_string_like_v<int>);
+}
+
 TEST(ConvertTraits, ShouldConvertStringLikeTypeToStringView)
 {
 	EXPECT_TRUE(Convert::Detail::is_convertible_to_string_view_v<TestStringLikeType>);

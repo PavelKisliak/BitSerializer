@@ -3,9 +3,11 @@
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
 #pragma once
+#include <iterator>
 #include <type_traits>
 #include <string>
 #include <optional>
+#include <utility>
 #include "bitserializer/key_value.h"
 #include "bitserializer/serialization_detail/archive_base.h"
 #include "bitserializer/serialization_detail/nullable_traits.h"
@@ -170,6 +172,25 @@ namespace BitSerializer {
 
 	template <typename TContainer>
 	constexpr bool is_enumerable_v = is_enumerable<TContainer>::value;
+
+	/**
+	 * @brief Checks whether a type can be iterated with `std::begin`/`std::end` on a const reference.
+	 *
+	 * Unlike `is_enumerable`, this trait does not require member `begin()`/`end()` or `value_type`,
+	 * so it also accepts C arrays and ranges found via ADL.
+	 */
+	template <typename T, typename = void>
+	struct is_iterable : std::false_type
+	{ };
+
+	template <typename T>
+	struct is_iterable<T, std::void_t<
+		decltype(std::begin(std::declval<const T&>())),
+		decltype(std::end(std::declval<const T&>()))>> : std::true_type
+	{ };
+
+	template <typename T>
+	constexpr bool is_iterable_v = is_iterable<T>::value;
 
 	/**
 	 * @brief Checks whether a type is an enumerable container of a specific element type.

@@ -2,7 +2,29 @@
 * Copyright (C) 2018-2026 by Pavel Kisliak                                     *
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
+#include <algorithm>
+#include <limits>
 #include "encoded_stream_reader.h"
+
+namespace
+{
+	[[nodiscard]] size_t GetUtf8SequenceLength(uint8_t lead) noexcept
+	{
+		if (lead < 0x80) {
+			return 1;
+		}
+		if ((lead & 0xE0) == 0xC0) {
+			return 2;
+		}
+		if ((lead & 0xF0) == 0xE0) {
+			return 3;
+		}
+		if ((lead & 0xF8) == 0xF0) {
+			return 4;
+		}
+		return 1;
+	}
+}
 
 namespace BitSerializer::Convert::Utf
 {
@@ -30,6 +52,7 @@ namespace BitSerializer::Convert::Utf
 		{
 			size_t bomSize = 0;
 			mDetectedEncoding = DetectEncoding(std::string_view(mRawBytes.data(), mRawBytes.size()), bomSize);
+			mBomSize = bomSize;
 			mRawBytesPos = bomSize;
 			mConsumedRawBytes = bomSize;
 		}
@@ -55,6 +78,10 @@ namespace BitSerializer::Convert::Utf
 	template <typename TTargetCharType>
 	void EncodedStreamReader<TTargetCharType>::SetPosition(size_t pos)
 	{
+		if (mBomSize != 0 && pos < mBomSize) {
+			pos = mBomSize;
+		}
+
 		// Re-read from stream if position was trimmed
 		if (pos < mStreamOffset)
 		{
@@ -73,12 +100,10 @@ namespace BitSerializer::Convert::Utf
 			mRawBytes.resize(static_cast<size_t>(n));
 			mStreamEof = static_cast<size_t>(n) < mChunkSize;
 
-			mDecodedBuf.clear();
-			mDecodedPos = 0;
-			mDecodedRawPos = 0;
-			mConsumedRawBytes = pos;
 			mStreamOffset = pos;
 			mRawBytesPos = 0;
+			mConsumedRawBytes = pos;
+			ResetDecodedState();
 			return;
 		}
 
@@ -98,32 +123,10 @@ namespace BitSerializer::Convert::Utf
 			return;
 		}
 
-		// Decoded mode: position is within buffered data
-		const size_t bufPos = pos - mStreamOffset;
-
-		// Try to find position within already-decoded data
-		if (pos >= mConsumedRawBytes && !mDecodedBuf.empty())
-		{
-			const size_t decodedBufStartRaw = mConsumedRawBytes - mStreamOffset;
-			size_t currentRawPos = decodedBufStartRaw;
-			for (size_t i = 0; i < mDecodedBuf.size(); ++i)
-			{
-				if (currentRawPos >= bufPos)
-				{
-					mDecodedPos = i;
-					mDecodedRawPos = currentRawPos - decodedBufStartRaw;
-					return;
-				}
-				currentRawPos += CountRawBytesPerChar(currentRawPos);
-			}
-		}
-
-		// Fallback: clear decoded state and reset to raw position
-		mRawBytesPos = bufPos;
-		mDecodedBuf.clear();
-		mDecodedPos = 0;
-		mDecodedRawPos = 0;
+		// Decoded mode: reset to the raw position and decode from there on demand.
+		mRawBytesPos = pos - mStreamOffset;
 		mConsumedRawBytes = pos;
+		ResetDecodedState();
 	}
 
 	template <typename TTargetCharType>
@@ -166,10 +169,8 @@ namespace BitSerializer::Convert::Utf
 		}
 
 		auto result = PeekChar();
-		if (result)
-		{
-			mDecodedRawPos += CountRawBytesPerChar((mConsumedRawBytes + mDecodedRawPos) - mStreamOffset);
-			++mDecodedPos;
+		if (result) {
+			ConsumeDecodedChars(1);
 		}
 		return result;
 	}
@@ -201,11 +202,20 @@ namespace BitSerializer::Convert::Utf
 	{
 		if (mRawMode)
 		{
-			mRawBytesPos += count;
+			const size_t available = mRawBytes.size() - mRawBytesPos;
+			if (count > available)
+			{
+				const size_t maxCount = (std::numeric_limits<size_t>::max)() - mRawBytesPos;
+				EnsureRawDataAvailable(mRawBytesPos + (std::min)(count, maxCount));
+			}
+			const size_t remaining = mRawBytes.size() - mRawBytesPos;
+			mRawBytesPos += (std::min)(count, remaining);
 			return;
 		}
-		mDecodedRawPos += CountRawBytesForChars(count, (mConsumedRawBytes + mDecodedRawPos) - mStreamOffset);
-		mDecodedPos += count;
+		if (count > mDecodedBuf.size() - mDecodedPos) {
+			(void)PeekChars(count);
+		}
+		ConsumeDecodedChars(count);
 	}
 
 	template <typename TTargetCharType>
@@ -218,71 +228,178 @@ namespace BitSerializer::Convert::Utf
 	}
 
 	template <typename TTargetCharType>
-	size_t EncodedStreamReader<TTargetCharType>::CountRawBytesPerChar(size_t rawOffset) const noexcept
+	uint16_t EncodedStreamReader<TTargetCharType>::ReadRawUtf16Unit(size_t rawOffset) const noexcept
 	{
+		uint16_t rawUnit = 0;
+		std::memcpy(&rawUnit, mRawBytes.data() + rawOffset, sizeof(rawUnit));
+		if (mDetectedEncoding == UtfType::Utf16le) {
+			return Memory::LittleEndianToNative(rawUnit);
+		}
+		return Memory::BigEndianToNative(rawUnit);
+	}
+
+	template <typename TTargetCharType>
+	auto EncodedStreamReader<TTargetCharType>::GetGroupWidth(size_t rawOffset, size_t decodedOffset) const noexcept -> GroupWidth
+	{
+		if (decodedOffset >= mDecodedBuf.size()) {
+			return { 0, 1 };
+		}
+		const auto remainingDecoded = mDecodedBuf.size() - decodedOffset;
+		const auto clampDecodedChars = [remainingDecoded](size_t decodedChars) noexcept {
+			return (std::min)(decodedChars, remainingDecoded);
+		};
+
 		switch (mDetectedEncoding)
 		{
 		case UtfType::Utf8:
 		{
-			const auto b = static_cast<uint8_t>(mRawBytes[rawOffset]);
-			if (b < 0xC0) {
-				return 1;
+			if (rawOffset >= mRawBytes.size()) {
+				return { 0, 1 };
 			}
-			if (b < 0xE0) {
-				return 2;
+			const auto lead = static_cast<uint8_t>(mRawBytes[rawOffset]);
+			size_t rawBytes = 1;
+			if ((lead & 0xE0) == 0xC0) {
+				rawBytes = 2;
 			}
-			if (b < 0xF0) {
-				return 3;
+			else if ((lead & 0xF0) == 0xE0) {
+				rawBytes = 3;
 			}
-			return 4;
+			else if ((lead & 0xF8) == 0xF0) {
+				rawBytes = 4;
+			}
+			else if ((lead & 0xFC) == 0xF8) {
+				rawBytes = 5;
+			}
+			else if ((lead & 0xFE) == 0xFC) {
+				rawBytes = 6;
+			}
+			rawBytes = (std::min)(rawBytes, mRawBytes.size() - rawOffset);
+			size_t decodedChars = 1;
+			if constexpr (sizeof(TTargetCharType) == sizeof(char16_t))
+			{
+				if (UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(mDecodedBuf[decodedOffset]))) {
+					decodedChars = 2;
+				}
+			}
+			return { rawBytes, clampDecodedChars(decodedChars) };
 		}
 		case UtfType::Utf16le:
-		{
-			if constexpr (std::is_same_v<TTargetCharType, char32_t>)
-			{
-				if (rawOffset + 4 <= mRawBytes.size())
-				{
-					const auto ch = static_cast<uint8_t>(mRawBytes[rawOffset])
-						| (static_cast<uint8_t>(mRawBytes[rawOffset + 1]) << 8);
-					if (UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(ch)))
-					{
-						return 4;
-					}
-				}
-			}
-			return 2;
-		}
 		case UtfType::Utf16be:
 		{
-			if constexpr (std::is_same_v<TTargetCharType, char32_t>)
+			if constexpr (sizeof(TTargetCharType) == sizeof(char))
 			{
-				if (rawOffset + 4 <= mRawBytes.size())
-				{
-					const auto ch = (static_cast<uint8_t>(mRawBytes[rawOffset]) << 8)
-						| static_cast<uint8_t>(mRawBytes[rawOffset + 1]);
-					if (UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(ch)))
-					{
-						return 4;
-					}
-				}
+				const auto decodedLead = static_cast<uint8_t>(mDecodedBuf[decodedOffset]);
+				const size_t decodedChars = clampDecodedChars(GetUtf8SequenceLength(decodedLead));
+				// A valid UTF-16 code point above BMP produces a 4-byte UTF-8 sequence.
+				return { static_cast<size_t>(decodedChars == 4 ? 4 : 2), decodedChars };
 			}
-			return 2;
+			else if constexpr (sizeof(TTargetCharType) == sizeof(char16_t))
+			{
+				return { 2, 1 };
+			}
+			else
+			{
+				if (rawOffset + sizeof(uint16_t) > mRawBytes.size()) {
+					return { 0, 1 };
+				}
+				const uint16_t unit = ReadRawUtf16Unit(rawOffset);
+				const bool isSurrogatePair = UnicodeTraits::IsHighSurrogate(unit)
+					&& rawOffset + 2 * sizeof(uint16_t) <= mRawBytes.size()
+					&& UnicodeTraits::IsLowSurrogate(ReadRawUtf16Unit(rawOffset + sizeof(uint16_t)));
+				return { static_cast<size_t>(isSurrogatePair ? 4 : 2), 1 };
+			}
 		}
 		case UtfType::Utf32le:
 		case UtfType::Utf32be:
-			return 4;
+		{
+			if constexpr (sizeof(TTargetCharType) == sizeof(char))
+			{
+				const auto decodedLead = static_cast<uint8_t>(mDecodedBuf[decodedOffset]);
+				return { 4, clampDecodedChars(GetUtf8SequenceLength(decodedLead)) };
+			}
+			else if constexpr (sizeof(TTargetCharType) == sizeof(char16_t))
+			{
+				const bool isSurrogatePair = UnicodeTraits::IsHighSurrogate(static_cast<uint16_t>(mDecodedBuf[decodedOffset]));
+				return { 4, clampDecodedChars(isSurrogatePair ? 2 : 1) };
+			}
+			else
+			{
+				return { 4, 1 };
+			}
 		}
-		return 0;
+		}
+		return { 0, 1 };
 	}
 
 	template <typename TTargetCharType>
-	size_t EncodedStreamReader<TTargetCharType>::CountRawBytesForChars(size_t numChars, size_t rawOffset) const noexcept
+	void EncodedStreamReader<TTargetCharType>::ConsumeDecodedChars(size_t count) noexcept
 	{
-		size_t pos = rawOffset;
-		for (size_t i = 0; i < numChars && pos < mRawBytes.size(); ++i) {
-			pos += CountRawBytesPerChar(pos);
+		const size_t available = mDecodedBuf.size() - mDecodedPos;
+		count = (std::min)(count, available);
+		if (count == 0) {
+			return;
 		}
-		return pos - rawOffset;
+
+		// Fast path for ASCII characters, which always form single-character groups.
+		if (mCurrentGroupRemainingChars == 0)
+		{
+			size_t rawBytesPerAsciiChar = 0;
+			switch (mDetectedEncoding)
+			{
+			case UtfType::Utf8:
+				rawBytesPerAsciiChar = 1;
+				break;
+			case UtfType::Utf16le:
+			case UtfType::Utf16be:
+				rawBytesPerAsciiChar = sizeof(uint16_t);
+				break;
+			case UtfType::Utf32le:
+			case UtfType::Utf32be:
+				rawBytesPerAsciiChar = sizeof(uint32_t);
+				break;
+			}
+			while (count > 0 && mDecodedPos < mDecodedBuf.size())
+			{
+				const auto sym = static_cast<uint32_t>(static_cast<std::make_unsigned_t<TTargetCharType>>(mDecodedBuf[mDecodedPos]));
+				if (sym >= 0x80) {
+					break;
+				}
+				++mDecodedPos;
+				--count;
+				mDecodedRawPos += rawBytesPerAsciiChar;
+			}
+		}
+
+		while (count > 0 && mDecodedPos < mDecodedBuf.size())
+		{
+			if (mCurrentGroupRemainingChars == 0)
+			{
+				const size_t rawOffset = (mConsumedRawBytes + mDecodedRawPos) - mStreamOffset;
+				const GroupWidth group = GetGroupWidth(rawOffset, mDecodedPos);
+				mCurrentGroupRawBytes = group.rawBytes;
+				const size_t remaining = mDecodedBuf.size() - mDecodedPos;
+				mCurrentGroupRemainingChars = (std::min)(group.decodedChars == 0 ? static_cast<size_t>(1) : group.decodedChars, remaining);
+			}
+			const size_t step = (std::min)(count, mCurrentGroupRemainingChars);
+			mDecodedPos += step;
+			count -= step;
+			mCurrentGroupRemainingChars -= step;
+			if (mCurrentGroupRemainingChars == 0)
+			{
+				mDecodedRawPos += mCurrentGroupRawBytes;
+				mCurrentGroupRawBytes = 0;
+			}
+		}
+	}
+
+	template <typename TTargetCharType>
+	void EncodedStreamReader<TTargetCharType>::ResetDecodedState() noexcept
+	{
+		mDecodedBuf.clear();
+		mDecodedPos = 0;
+		mDecodedRawPos = 0;
+		mCurrentGroupRawBytes = 0;
+		mCurrentGroupRemainingChars = 0;
 	}
 
 	template <typename TTargetCharType>
@@ -312,7 +429,10 @@ namespace BitSerializer::Convert::Utf
 		mDecodedPos = 0;
 		mDecodedRawPos = 0;
 
-		const size_t shift = mConsumedRawBytes - mStreamOffset;
+		const size_t shift = (std::min)({
+			mConsumedRawBytes - mStreamOffset,
+			mRawBytesPos,
+			mRawBytes.size() });
 		if (shift >= mChunkSize)
 		{
 			mRawBytes.erase(mRawBytes.begin(), mRawBytes.begin() + shift);

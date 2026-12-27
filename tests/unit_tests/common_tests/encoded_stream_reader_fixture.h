@@ -74,13 +74,13 @@ public:
 
 	void PrepareRawStream(const std::string& rawData,
 		BitSerializer::Convert::Utf::UtfEncodingErrorPolicy encodingErrorPolicy = BitSerializer::Convert::Utf::UtfEncodingErrorPolicy::Skip,
-		size_t chunkSize = 32)
+		size_t chunkSize = 32,
+		const TTargetCharType* errorMark = BitSerializer::Convert::Utf::Detail::GetDefaultErrorMark<TTargetCharType>())
 	{
 		mInputString = rawData;
 		mInputStream.str(mInputString);
 		mInputStream.clear();
-		mEncodedStreamReader = std::make_shared<reader_type>(mInputStream, encodingErrorPolicy,
-			BitSerializer::Convert::Utf::Detail::GetDefaultErrorMark<TTargetCharType>(), chunkSize);
+		mEncodedStreamReader = std::make_shared<reader_type>(mInputStream, encodingErrorPolicy, errorMark, chunkSize);
 	}
 
 	target_string_type ReadAll()

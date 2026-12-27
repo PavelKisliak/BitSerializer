@@ -2,6 +2,8 @@
 * Copyright (C) 2018-2026 by Pavel Kisliak                                     *
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
+#include <limits>
+#include <vector>
 #include "encoded_stream_reader_fixture.h"
 #include "testing_tools/common_test_entities.h"
 
@@ -12,6 +14,15 @@ using testing::Types;
 typedef Types<char, char16_t, char32_t, wchar_t> Implementations;
 
 TYPED_TEST_SUITE(EncodedStreamReaderTest, Implementations, );
+
+namespace
+{
+	template <typename T>
+	struct UtfTypeTag
+	{
+		using type = T;
+	};
+}
 
 //------------------------------------------------------------------------------
 // Constructor validation
@@ -243,8 +254,8 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldAccumulateDecodedDataOnSequentialPeeks
 
 	if constexpr (std::is_same_v<TypeParam, char>)
 	{
-		// Raw mode: PeekChars returns a view from mStreamPos through the buffered data,
-		// growing the raw buffer to satisfy the requested minimum.
+		// Raw mode: PeekChars returns a view from the current raw position
+		// through the buffered data, growing the raw buffer to satisfy the requested minimum.
 		EXPECT_EQ(32, view.size());
 		const auto view2 = this->mEncodedStreamReader->PeekChars(48);
 		EXPECT_GE(view2.size(), 48);
@@ -294,8 +305,7 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldTrackPositionWithBom)
 	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(U"ПриветМир", this->DefaultChunkSize, true);
 	this->ReadAll();
 
-	// Position tracking includes BOM offset (mStreamPos starts at bomSize, 
-	// advances through content, ending at total input size)
+	// Position tracking includes the BOM offset and ends at the total input size.
 	const auto inputSize = this->mInputString.size();
 	EXPECT_EQ(inputSize, this->mEncodedStreamReader->GetPosition());
 }
@@ -315,7 +325,7 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldTrackPositionAfterPartialRead)
 	}
 	else
 	{
-		// Decoded mode: CountRawBytes maps 3 chars to 6 bytes in UTF-8
+		// Decoded mode: 3 decoded characters consume 6 source bytes in UTF-8
 		EXPECT_EQ(6, this->mEncodedStreamReader->GetPosition());
 	}
 }
@@ -337,19 +347,13 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldSeekBackwardWithinDecodedBuffer)
 {
 	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(U"ПриветМир");
 
-	// Read first 8 chars (16 UTF-8 bytes) to populate decoded buffer
+	// Read 6 characters and remember the position reported by GetPosition.
 	(void)this->mEncodedStreamReader->PeekChars(8);
-	this->mEncodedStreamReader->SkipChars(8);
+	this->mEncodedStreamReader->SkipChars(6);
+	const size_t savedPos = this->mEncodedStreamReader->GetPosition();
+	this->mEncodedStreamReader->SkipChars(2);
 
-	if constexpr (std::is_same_v<TypeParam, char>)
-	{
-		this->mEncodedStreamReader->SetPosition(6);
-	}
-	else
-	{
-		// Decoded mode: seek back to UTF-8 byte 12 = 6 chars × 2 bytes
-		this->mEncodedStreamReader->SetPosition(12);
-	}
+	this->mEncodedStreamReader->SetPosition(savedPos);
 	const auto view = this->mEncodedStreamReader->PeekChars(3);
 	EXPECT_EQ(this->mExpectedString.substr(6), view);
 }
@@ -360,7 +364,7 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldSetPositionThrowsWhenOutOfRange)
 	EXPECT_THROW(this->mEncodedStreamReader->SetPosition(999), std::out_of_range);
 }
 
-TYPED_TEST(EncodedStreamReaderTest, ShouldSetPositionBeyondFirstChunk)
+TYPED_TEST(EncodedStreamReaderTest, ShouldSeekToSavedPositionAfterReadingBeyondFirstChunk)
 {
 	constexpr size_t chunkSize = 32;
 	std::u32string source;
@@ -371,12 +375,16 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldSetPositionBeyondFirstChunk)
 
 	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(source, chunkSize);
 
-	// Constructor reads first chunk (32 bytes). Seek to position 50 (beyond first chunk).
-	this->mEncodedStreamReader->SetPosition(50);
+	ASSERT_GE(this->mEncodedStreamReader->PeekChars(60).size(), 60u);
+	this->mEncodedStreamReader->SkipChars(50);
+	const size_t savedPos = this->mEncodedStreamReader->GetPosition();
+	EXPECT_EQ(50u, savedPos);
+	this->mEncodedStreamReader->SkipChars(30);
+	this->mEncodedStreamReader->SetPosition(savedPos);
 	EXPECT_EQ(this->mExpectedString.substr(50), this->ReadAll());
 }
 
-TYPED_TEST(EncodedStreamReaderTest, ShouldSeekBackwardViaRawFallback)
+TYPED_TEST(EncodedStreamReaderTest, ShouldSeekBackwardToSavedPositionWithinRawBuffer)
 {
 	constexpr size_t chunkSize = 32;
 	std::u32string source;
@@ -387,12 +395,13 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldSeekBackwardViaRawFallback)
 
 	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(source, chunkSize);
 
-	// Seek forward with no decoded data — sets mConsumedRawBytes past mStreamOffset
-	this->mEncodedStreamReader->SetPosition(20);
-
-	// Seek backward in raw buffer — pos < mConsumedRawBytes, no decoded data → fallback
-	this->mEncodedStreamReader->SetPosition(5);
-	EXPECT_EQ(this->mExpectedString.substr(5), this->ReadAll());
+	ASSERT_GE(this->mEncodedStreamReader->PeekChars(30).size(), 30u);
+	this->mEncodedStreamReader->SkipChars(20);
+	const size_t savedPos = this->mEncodedStreamReader->GetPosition();
+	EXPECT_EQ(20u, savedPos);
+	this->mEncodedStreamReader->SkipChars(10);
+	this->mEncodedStreamReader->SetPosition(savedPos);
+	EXPECT_EQ(this->mExpectedString.substr(20), this->ReadAll());
 }
 
 TYPED_TEST(EncodedStreamReaderTest, ShouldSeekToBeginningAfterTrim)
@@ -405,9 +414,9 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldSeekToBeginningAfterTrim)
 	}
 
 	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(str, chunkSize);
-
-	// Read all - this triggers TrimConsumedData for decoded modes
 	this->ReadAll();
+	this->mEncodedStreamReader->TrimConsumedData();
+	ASSERT_GT(ReaderAccess::GetStreamOffset(*this->mEncodedStreamReader), 0u);
 
 	// Seek back to beginning — must work even after trim
 	this->mEncodedStreamReader->SetPosition(0);
@@ -425,13 +434,16 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldSeekToMiddleAfterTrim)
 
 	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(str, chunkSize);
 
-	// Read first half to trigger trim
-	(void)this->mEncodedStreamReader->PeekChars(35);
+	ASSERT_EQ(40u, this->mEncodedStreamReader->PeekChars(40).size());
+	this->mEncodedStreamReader->SkipChars(5);
+	const size_t savedPos = this->mEncodedStreamReader->GetPosition();
+	EXPECT_EQ(5u, savedPos);
 	this->mEncodedStreamReader->SkipChars(35);
+	this->mEncodedStreamReader->TrimConsumedData();
+	ASSERT_GT(ReaderAccess::GetStreamOffset(*this->mEncodedStreamReader), savedPos);
 
-	// Seek back to byte 5 and verify
-	this->mEncodedStreamReader->SetPosition(5);
-	const auto view = this->mEncodedStreamReader->PeekChars(35);
+	this->mEncodedStreamReader->SetPosition(savedPos);
+	const auto view = this->mEncodedStreamReader->PeekChars(40);
 	EXPECT_EQ(this->mExpectedString.substr(5), view);
 }
 
@@ -475,10 +487,10 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldReadAllViaReadChar)
 }
 
 //------------------------------------------------------------------------------
-// Large data (triggers TrimConsumedData)
+// Large data
 //------------------------------------------------------------------------------
 
-TYPED_TEST(EncodedStreamReaderTest, ShouldReadLargeDataWithMultipleTrimCycles)
+TYPED_TEST(EncodedStreamReaderTest, ShouldReadLargeDataAcrossMultipleChunks)
 {
 	std::u32string largeStr;
 	largeStr.reserve(200);
@@ -664,5 +676,326 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldThrowOnInvalidUtf8WhenPolicyThrowError
 	if constexpr (!std::is_same_v<TypeParam, char>)
 	{
 		EXPECT_THROW(this->ReadAll(), std::invalid_argument);
+	}
+}
+
+//------------------------------------------------------------------------------
+// Position tracking and seeking for valid multi-character groups
+//------------------------------------------------------------------------------
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldTrackAndSeekUtf8NonBmpGroups)
+{
+	if constexpr (!std::is_same_v<TypeParam, char>)
+	{
+		this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(U"A\U0001F600B");
+		std::vector<size_t> expectedPositions;
+		if constexpr (sizeof(TypeParam) == sizeof(char16_t)) {
+			expectedPositions = { 1, 1, 5, 6 };
+		}
+		else {
+			expectedPositions = { 1, 5, 6 };
+		}
+		ASSERT_EQ(this->mExpectedString.size(), expectedPositions.size());
+		for (size_t i = 0; i < expectedPositions.size(); ++i)
+		{
+			EXPECT_EQ(this->mExpectedString[i], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(expectedPositions[i], this->mEncodedStreamReader->GetPosition());
+		}
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+		EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+		if constexpr (sizeof(TypeParam) == sizeof(char16_t))
+		{
+			// A partially consumed surrogate pair keeps the group start position.
+			this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(U"A\U0001F600B");
+			EXPECT_EQ(static_cast<TypeParam>(U'A'), this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(this->mExpectedString[1], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(1u, this->mEncodedStreamReader->GetPosition());
+			this->mEncodedStreamReader->SetPosition(this->mEncodedStreamReader->GetPosition());
+			EXPECT_EQ(this->mExpectedString.substr(1), this->ReadAll());
+			EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+		}
+	}
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldTrackUtf16MultibyteTargetGroups)
+{
+	const auto verifySource = [&](auto typeTag)
+	{
+		using TSourceUtf = typename decltype(typeTag)::type;
+		this->template PrepareEncodedStreamReader<TSourceUtf>(U"A\u041F\u4E2DB");
+		std::vector<size_t> expectedPositions;
+		if constexpr (sizeof(TypeParam) == sizeof(char)) {
+			expectedPositions = { 2, 2, 4, 4, 4, 6, 8 };
+		}
+		else {
+			expectedPositions = { 2, 4, 6, 8 };
+		}
+		ASSERT_EQ(this->mExpectedString.size(), expectedPositions.size());
+		for (size_t i = 0; i < expectedPositions.size(); ++i)
+		{
+			EXPECT_EQ(this->mExpectedString[i], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(expectedPositions[i], this->mEncodedStreamReader->GetPosition());
+		}
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+
+		if constexpr (sizeof(TypeParam) == sizeof(char))
+		{
+			// A multi-byte UTF-8 character is one source group with several decoded chars.
+			this->template PrepareEncodedStreamReader<TSourceUtf>(U"A\u041F\u4E2DB");
+			EXPECT_EQ(static_cast<TypeParam>(U'A'), this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(this->mExpectedString[1], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(2u, this->mEncodedStreamReader->GetPosition());
+			this->mEncodedStreamReader->SetPosition(this->mEncodedStreamReader->GetPosition());
+			EXPECT_EQ(this->mExpectedString.substr(1), this->ReadAll());
+			EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+		}
+	};
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Le>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Be>{});
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldTrackUtf32NonBmpGroups)
+{
+	const auto verifySource = [&](auto typeTag)
+	{
+		using TSourceUtf = typename decltype(typeTag)::type;
+		this->template PrepareEncodedStreamReader<TSourceUtf>(U"A\U0001F600B");
+		std::vector<size_t> expectedPositions;
+		if constexpr (sizeof(TypeParam) == sizeof(char)) {
+			expectedPositions = { 4, 4, 4, 4, 8, 12 };
+		}
+		else if constexpr (sizeof(TypeParam) == sizeof(char16_t)) {
+			expectedPositions = { 4, 4, 8, 12 };
+		}
+		else {
+			expectedPositions = { 4, 8, 12 };
+		}
+		ASSERT_EQ(this->mExpectedString.size(), expectedPositions.size());
+		for (size_t i = 0; i < expectedPositions.size(); ++i)
+		{
+			EXPECT_EQ(this->mExpectedString[i], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(expectedPositions[i], this->mEncodedStreamReader->GetPosition());
+		}
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	};
+	verifySource(UtfTypeTag<Convert::Utf::Utf32Le>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf32Be>{});
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldTrackUtf16NonBmpGroupsForAllTargetWidths)
+{
+	const auto verifySource = [&](auto typeTag)
+	{
+		using TSourceUtf = typename decltype(typeTag)::type;
+		this->template PrepareEncodedStreamReader<TSourceUtf>(U"A\U0001F600B");
+		std::vector<size_t> expectedPositions;
+		if constexpr (sizeof(TypeParam) == sizeof(char)) {
+			expectedPositions = { 2, 2, 2, 2, 6, 8 };
+		}
+		else if constexpr (sizeof(TypeParam) == sizeof(char16_t)) {
+			expectedPositions = { 2, 4, 6, 8 };
+		}
+		else {
+			expectedPositions = { 2, 6, 8 };
+		}
+		ASSERT_EQ(this->mExpectedString.size(), expectedPositions.size());
+		for (size_t i = 0; i < expectedPositions.size(); ++i)
+		{
+			EXPECT_EQ(this->mExpectedString[i], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(expectedPositions[i], this->mEncodedStreamReader->GetPosition());
+		}
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	};
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Le>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Be>{});
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldTrimPartiallyConsumedGroup)
+{
+	if constexpr (sizeof(TypeParam) == sizeof(char))
+	{
+		const auto verifySource = [&](auto typeTag)
+		{
+			using TSourceUtf = typename decltype(typeTag)::type;
+			std::u32string source = U"A";
+			source.append(39, static_cast<char32_t>(0x0410));
+			this->template PrepareEncodedStreamReader<TSourceUtf>(source, this->DefaultChunkSize);
+			ASSERT_GE(this->mEncodedStreamReader->PeekChars(70).size(), 70u);
+			this->mEncodedStreamReader->SkipChars(64);
+			EXPECT_EQ(64u, this->mEncodedStreamReader->GetPosition());
+			this->mEncodedStreamReader->TrimConsumedData();
+			EXPECT_EQ(64u, this->mEncodedStreamReader->GetPosition());
+
+			EXPECT_EQ(this->mExpectedString[64], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(66u, this->mEncodedStreamReader->GetPosition());
+			EXPECT_EQ(this->mExpectedString.substr(65), this->ReadAll());
+			EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+		};
+		verifySource(UtfTypeTag<Convert::Utf::Utf16Le>{});
+		verifySource(UtfTypeTag<Convert::Utf::Utf16Be>{});
+	}
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldTrimPartiallyConsumedSurrogatePair)
+{
+	if constexpr (sizeof(TypeParam) == sizeof(char16_t))
+	{
+		const auto verifySource = [&](auto typeTag, bool addBom)
+		{
+			using TSourceUtf = typename decltype(typeTag)::type;
+			const std::u32string source(40, static_cast<char32_t>(0x1F600));
+			this->template PrepareEncodedStreamReader<TSourceUtf>(source, this->DefaultChunkSize, addBom);
+			const size_t bomSize = addBom ? sizeof TSourceUtf::bom : 0;
+			ASSERT_GE(this->mEncodedStreamReader->PeekChars(70).size(), 70u);
+			this->mEncodedStreamReader->SkipChars(65);
+			EXPECT_EQ(bomSize + 128u, this->mEncodedStreamReader->GetPosition());
+			this->mEncodedStreamReader->TrimConsumedData();
+			EXPECT_EQ(bomSize + 128u, this->mEncodedStreamReader->GetPosition());
+
+			EXPECT_EQ(this->mExpectedString[65], this->mEncodedStreamReader->ReadChar());
+			EXPECT_EQ(bomSize + 132u, this->mEncodedStreamReader->GetPosition());
+			EXPECT_EQ(this->mExpectedString.substr(66), this->ReadAll());
+			EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+		};
+		verifySource(UtfTypeTag<Convert::Utf::Utf8>{}, false);
+		verifySource(UtfTypeTag<Convert::Utf::Utf32Le>{}, true);
+		verifySource(UtfTypeTag<Convert::Utf::Utf32Be>{}, true);
+	}
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldReadValidSequencesCrossingChunkBoundary)
+{
+	const std::u32string utf8Sources[] = {
+		U"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\U0001F600B",
+		U"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u041FB",
+		U"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\u4E2DB"
+	};
+	for (const auto& source : utf8Sources)
+	{
+		this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(source, this->DefaultChunkSize);
+		EXPECT_EQ(this->mExpectedString, this->ReadAll());
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	}
+
+	const auto verifyUtf16 = [&](auto typeTag)
+	{
+		using TSourceUtf = typename decltype(typeTag)::type;
+		const std::u32string source = U"AAAAAAAAAAAAAAA\U0001F600B";
+		this->template PrepareEncodedStreamReader<TSourceUtf>(source, this->DefaultChunkSize);
+		EXPECT_EQ(this->mExpectedString, this->ReadAll());
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	};
+	verifyUtf16(UtfTypeTag<Convert::Utf::Utf16Le>{});
+	verifyUtf16(UtfTypeTag<Convert::Utf::Utf16Be>{});
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldSkipBomOnSetPositionZero)
+{
+	const auto verifySource = [&](auto typeTag)
+	{
+		using TSourceUtf = typename decltype(typeTag)::type;
+		this->template PrepareEncodedStreamReader<TSourceUtf>(U"AB", this->DefaultChunkSize, true);
+		const size_t bomSize = sizeof TSourceUtf::bom;
+		EXPECT_EQ(bomSize, this->mEncodedStreamReader->GetPosition());
+		EXPECT_EQ(static_cast<TypeParam>(U'A'), this->mEncodedStreamReader->ReadChar());
+		this->mEncodedStreamReader->SetPosition(0);
+		EXPECT_EQ(bomSize, this->mEncodedStreamReader->GetPosition());
+		this->mEncodedStreamReader->SetPosition(1);
+		EXPECT_EQ(bomSize, this->mEncodedStreamReader->GetPosition());
+		EXPECT_EQ(this->mExpectedString, this->ReadAll());
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	};
+	verifySource(UtfTypeTag<Convert::Utf::Utf8>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Le>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Be>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf32Le>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf32Be>{});
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldRestartFromBomAfterTrim)
+{
+	const std::u32string source(40, static_cast<char32_t>(0x0410));
+	const auto verifySource = [&](auto typeTag)
+	{
+		using TSourceUtf = typename decltype(typeTag)::type;
+		this->template PrepareEncodedStreamReader<TSourceUtf>(source, this->DefaultChunkSize, true);
+		EXPECT_EQ(this->mExpectedString, this->ReadAll());
+		this->mEncodedStreamReader->TrimConsumedData();
+		const size_t bomSize = sizeof TSourceUtf::bom;
+		EXPECT_GT(ReaderAccess::GetStreamOffset(*this->mEncodedStreamReader), bomSize);
+
+		this->mEncodedStreamReader->SetPosition(0);
+		EXPECT_EQ(bomSize, this->mEncodedStreamReader->GetPosition());
+		EXPECT_EQ(this->mExpectedString, this->ReadAll());
+		EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	};
+	verifySource(UtfTypeTag<Convert::Utf::Utf8>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Le>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf16Be>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf32Le>{});
+	verifySource(UtfTypeTag<Convert::Utf::Utf32Be>{});
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldClampSkipCharsPastEndInAllModes)
+{
+	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(U"Hi");
+	this->mEncodedStreamReader->SkipChars(100);
+	EXPECT_TRUE(this->mEncodedStreamReader->PeekChars(1).empty());
+	EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+	EXPECT_NO_THROW(this->mEncodedStreamReader->TrimConsumedData());
+	EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+
+	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(U"Hi");
+	this->mEncodedStreamReader->SkipChars((std::numeric_limits<size_t>::max)());
+	EXPECT_TRUE(this->mEncodedStreamReader->PeekChars(1).empty());
+	EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+	EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldHandleCustomErrorMarkWithTrim)
+{
+	if constexpr (std::is_same_v<TypeParam, char>)
+	{
+		std::string raw;
+		raw.push_back('A');
+		raw.push_back('\0');
+		for (size_t i = 0; i < 64; ++i)
+		{
+			raw.push_back('\0');
+			raw.push_back(static_cast<char>(0xDC));
+		}
+		const char* errorMarks[] = { "\xF0\x9F\x98\x80", "XY" };
+		const size_t markSizes[] = { 4u, 2u };
+		for (size_t markIndex = 0; markIndex < 2; ++markIndex)
+		{
+			this->PrepareRawStream(raw, Convert::Utf::UtfEncodingErrorPolicy::Skip,
+				this->DefaultChunkSize, errorMarks[markIndex]);
+			const auto result = this->ReadAll();
+			EXPECT_EQ(1u + 64u * markSizes[markIndex], result.size());
+			EXPECT_NO_THROW(this->mEncodedStreamReader->TrimConsumedData());
+			EXPECT_LE(ReaderAccess::GetRawBufferSize(*this->mEncodedStreamReader), this->DefaultChunkSize * 2);
+			EXPECT_LE(ReaderAccess::GetDecodedBufferSize(*this->mEncodedStreamReader), this->DefaultChunkSize * 2);
+		}
+
+		std::string zeroOutputRaw;
+		for (size_t i = 0; i < 40; ++i)
+		{
+			zeroOutputRaw.push_back('A');
+			zeroOutputRaw.push_back('\0');
+		}
+		zeroOutputRaw.push_back('\0');
+		zeroOutputRaw.push_back(static_cast<char>(0xDC));
+		const char* zeroOutputMarks[] = { nullptr, "" };
+		for (const char* errorMark : zeroOutputMarks)
+		{
+			this->PrepareRawStream(zeroOutputRaw, Convert::Utf::UtfEncodingErrorPolicy::Skip,
+				this->DefaultChunkSize, errorMark);
+			const auto result = this->ReadAll();
+			EXPECT_EQ(40u, result.size());
+			EXPECT_NO_THROW(this->mEncodedStreamReader->TrimConsumedData());
+			EXPECT_LE(ReaderAccess::GetRawBufferSize(*this->mEncodedStreamReader), this->DefaultChunkSize * 2);
+			EXPECT_LE(ReaderAccess::GetDecodedBufferSize(*this->mEncodedStreamReader), this->DefaultChunkSize * 2);
+		}
 	}
 }

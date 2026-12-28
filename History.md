@@ -34,6 +34,7 @@
     - `MultipleOf(3u)` now accepts `-3` and `MultipleOf(3)` accepts `UINT_MAX` (in 0.91 both failed).
 
 ### Bug fixes
+- Fixed nested JSON/JSONC read scopes reporting strict JSON archive traits instead of the actual archive type.
 - Fixed `std::atomic` loading: a missing, null, mismatched or overflowed value no longer overwrites the stored value.
 - Fixed loading an empty XML element into `std::nullptr_t`.
 - Fixed an empty JSON object key triggering an assertion in Debug and desynchronizing `VisitKeys`/map loading in Release.

@@ -589,7 +589,8 @@ public:
 template <ArchiveType TFormat> class JsonReadObjectScope;
 
 
-class JsonReadScopeBase : public JsonArchiveTraits<>
+template <ArchiveType TFormat>
+class JsonReadScopeBase : public JsonArchiveTraits<TFormat>
 {
 public:
 	JsonReadScopeBase(JsonReadScopeBase* parentScope = nullptr) noexcept
@@ -629,18 +630,18 @@ private:
  * @brief Json scope for reading arrays (sequential values).
  */
 template <ArchiveType TFormat>
-class JsonReadArrayScope final : public JsonReadScopeBase, public ArchiveScope<SerializeMode::Load>
+class JsonReadArrayScope final : public JsonReadScopeBase<TFormat>, public ArchiveScope<SerializeMode::Load>
 {
 public:
-	JsonReadArrayScope(IJsonReader* jsonReader, SerializationContext& serializationContext, JsonReadScopeBase* parentScope = nullptr) noexcept
-		: JsonReadScopeBase(parentScope)
+	JsonReadArrayScope(IJsonReader* jsonReader, SerializationContext& serializationContext, JsonReadScopeBase<TFormat>* parentScope = nullptr) noexcept
+		: JsonReadScopeBase<TFormat>(parentScope)
 		, ArchiveScope<SerializeMode::Load>(serializationContext)
 		, mJsonReader(jsonReader)
 	{ }
 
 	template <SerializationResult TResult>
 	JsonReadArrayScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
-		: JsonReadScopeBase(nullptr)
+		: JsonReadScopeBase<TFormat>(nullptr)
 		, ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mJsonReader(nullptr)
 	{ }
@@ -668,13 +669,13 @@ public:
 	 */
 	[[nodiscard]] std::string GetPath() const override
 	{
-		std::string path = JsonReadScopeBase::GetPath();
-		path.push_back(path_separator);
+		std::string path = JsonReadScopeBase<TFormat>::GetPath();
+		path.push_back(JsonReadScopeBase<TFormat>::path_separator);
 		path += Convert::ToString(mIndex);
 		return path;
 	}
 
-	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, string_view_type>, int> = 0>
+	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonReadScopeBase<TFormat>::string_view_type>, int> = 0>
 	SerializationResult SerializeValue(T& value)
 	{
 		if (mIndex)
@@ -780,11 +781,11 @@ private:
  * @brief Json scope for reading objects (key-value pairs).
  */
 template <ArchiveType TFormat>
-class JsonReadObjectScope final : public JsonReadScopeBase, public ArchiveScope<SerializeMode::Load>
+class JsonReadObjectScope final : public JsonReadScopeBase<TFormat>, public ArchiveScope<SerializeMode::Load>
 {
 public:
-	JsonReadObjectScope(IJsonReader* jsonReader, SerializationContext& serializationContext, JsonReadScopeBase* parentScope = nullptr) noexcept
-		: JsonReadScopeBase(parentScope)
+	JsonReadObjectScope(IJsonReader* jsonReader, SerializationContext& serializationContext, JsonReadScopeBase<TFormat>* parentScope = nullptr) noexcept
+		: JsonReadScopeBase<TFormat>(parentScope)
 		, ArchiveScope<SerializeMode::Load>(serializationContext)
 		, mJsonReader(jsonReader)
 		, mStartPos(jsonReader->GetPosition())
@@ -792,7 +793,7 @@ public:
 
 	template <SerializationResult TResult>
 	JsonReadObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
-		: JsonReadScopeBase(nullptr)
+		: JsonReadScopeBase<TFormat>(nullptr)
 		, ArchiveScope<SerializeMode::Load>(serializationContext, unopened)
 		, mJsonReader(nullptr)
 		, mStartPos(0)
@@ -828,10 +829,10 @@ public:
 	 */
 	[[nodiscard]] std::string GetPath() const override
 	{
-		std::string path = JsonReadScopeBase::GetPath();
+		std::string path = JsonReadScopeBase<TFormat>::GetPath();
 		if (mHasCurrentKey)
 		{
-			path.push_back(path_separator);
+			path.push_back(JsonReadScopeBase<TFormat>::path_separator);
 			path += mCurrentKey;
 		}
 		return path;
@@ -869,7 +870,7 @@ public:
 		}
 	}
 
-	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, string_view_type>, int> = 0>
+	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonReadScopeBase<TFormat>::string_view_type>, int> = 0>
 	SerializationResult SerializeValue(TKey&& key, T& value)
 	{
 		if (FindValueByKey(std::forward<TKey>(key)))

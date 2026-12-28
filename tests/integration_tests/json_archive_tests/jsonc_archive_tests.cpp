@@ -150,6 +150,42 @@ TEST(JsoncArchive, StrictJsonArchiveShouldRejectComments)
 //-----------------------------------------------------------------------------
 // Tests of raw payload passthrough for JSONC
 //-----------------------------------------------------------------------------
+namespace
+{
+	struct NestedRawPayload
+	{
+		std::string Payload;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			typename TArchive::raw_type raw;
+			if constexpr (TArchive::IsSaving()) {
+				raw.Get() = Payload;
+			}
+			archive << BitSerializer::KeyValue("payload", raw);
+			if constexpr (TArchive::IsLoading()) {
+				Payload = raw.Get();
+			}
+		}
+	};
+}
+
+TEST(JsoncArchive, ShouldLoadNestedRawPayloadUsingArchiveTraits)
+{
+	// Arrange
+	const std::string jsonc = R"({
+		"payload": { /* nested comment */ "x": 10 }
+	})";
+	NestedRawPayload actual;
+
+	// Act
+	BitSerializer::LoadObject<JsoncArchive>(actual, jsonc);
+
+	// Assert
+	EXPECT_EQ(R"({ /* nested comment */ "x": 10 })", actual.Payload);
+}
+
 TEST(JsoncArchive, SerializeRawJsonc)
 {
 	// Arrange

@@ -51,6 +51,7 @@ The release entry in `History.md` is written before tagging and becomes the sour
 - Keep a bullet at or below 150 characters of rendered text for entries from 0.90 onward. Count the rendered text, not the raw Markdown: a link counts by its label.
 - Do not rewrite historical entries only to meet the limit.
 - Use the section layout `New features`, `Changes`, `Breaking changes`, `Deprecations`, `Bug fixes`, `Build and packaging`.
+- Order bullets within each section by significance, with the most important change first instead of appending new entries at the end.
 - Keep heading levels consistent: release headings at the same level, sections one level below the release they belong to.
 - Describe library changes only. Package-manager PR states and internal process notes do not belong in the history file.
 

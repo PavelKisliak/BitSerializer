@@ -202,6 +202,7 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	JsonStreamReader<TFormat>::JsonStreamReader(std::istream& inputStream)
 		: mEncodedStreamReader(inputStream)
+		, mCurrentKeyBuffer(&mKeyBuffers.GetFirstBuffer())
 	{
 	}
 
@@ -901,9 +902,9 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	void JsonStreamReader<TFormat>::ReadKey(std::string_view& key)
 	{
-		if (ReadStringImpl(mKeyBuffer))
+		if (ReadStringImpl(*mCurrentKeyBuffer))
 		{
-			key = mKeyBuffer;
+			key = *mCurrentKeyBuffer;
 			const char colon = SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber);
 			if (colon != ':') {
 				throw ParsingException("Missing a colon between key and value", mLineNumber, GetPosition());
@@ -1172,6 +1173,8 @@ namespace BitSerializer::Json::Detail
 		if (ch == '{')
 		{
 			mEncodedStreamReader.SkipChars(1);
+			++mObjectDepth;
+			mCurrentKeyBuffer = &mKeyBuffers.GetBuffer(mObjectDepth);
 			return SerializationResult::Value;
 		}
 
@@ -1209,6 +1212,10 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	void JsonStreamReader<TFormat>::CloseObject(bool expectedComma)
 	{
+		if (mObjectDepth > 0) {
+			--mObjectDepth;
+		}
+		mCurrentKeyBuffer = &mKeyBuffers.GetBuffer(mObjectDepth > 0 ? mObjectDepth : 1);
 		constexpr bool AllowTrailingCommas = HasFeature(GetFormatFeatures(TFormat), JsonFeatures::TrailingCommas);
 		while (true)
 		{

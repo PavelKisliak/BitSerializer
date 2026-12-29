@@ -5,6 +5,7 @@
 #pragma once
 #include "bitserializer/msgpack_archive.h"
 #include "common/binary_stream_reader.h"
+#include "common/key_buffer_stack.h"
 
 
 namespace BitSerializer::MsgPack::Detail
@@ -37,6 +38,7 @@ namespace BitSerializer::MsgPack::Detail
 		SerializationResult ReadValue(double& value) override;
 
 		SerializationResult ReadValue(std::string_view& value) override;
+		SerializationResult ReadKeyValue(std::string_view& key) override;
 
 		SerializationResult ReadValue(BinTimestamp& timestamp) override;
 
@@ -90,6 +92,7 @@ namespace BitSerializer::MsgPack::Detail
 		SerializationResult ReadValue(double& value) override;
 
 		SerializationResult ReadValue(std::string_view& value) override;
+		SerializationResult ReadKeyValue(std::string_view& key) override;
 
 		SerializationResult ReadValue(BinTimestamp& timestamp) override;
 
@@ -104,7 +107,11 @@ namespace BitSerializer::MsgPack::Detail
 		void SkipValue() override;
 
 	private:
+		SerializationResult ReadStringInto(std::string& buffer, std::string_view& value);
+
 		BitSerializer::Detail::BinaryStreamReader mBinaryStreamReader;
-		std::string mBuffer;
+		BitSerializer::Detail::KeyBufferStack mKeyBuffers;
+		std::string mValueBuffer;
+		size_t mObjectDepth = 0;
 	};
 }

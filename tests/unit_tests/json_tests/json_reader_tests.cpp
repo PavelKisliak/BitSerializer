@@ -2684,4 +2684,71 @@ TYPED_TEST(JsonReaderTest, VerifyEndShouldRejectTrailingCommentForStrictJson)
 	EXPECT_EQ(3U, ex.offset);
 }
 
+//-----------------------------------------------------------------------------
+// Tests of key buffer lifetime for escaped nested keys
+//-----------------------------------------------------------------------------
+TYPED_TEST(JsonReaderTest, EscapedParentKeysShouldStayValidAcrossNestedReads)
+{
+	const std::string testJson = R"({"a\/b":{"c\u007Ed":{"\u0041":"in\u006Eer","plain":"text"},"second":2},"after":3})";
+	for (const auto format : { ArchiveType::Json, ArchiveType::Jsonc })
+	{
+		SCOPED_TRACE(format == ArchiveType::Json ? "Json" : "Jsonc");
+		this->PrepareReaderWithFeatures(testJson, format);
+
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		std::string_view outerKey;
+		this->mJsonReader->ReadKey(outerKey);
+		EXPECT_EQ("a/b", outerKey);
+
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		std::string_view middleKey;
+		this->mJsonReader->ReadKey(middleKey);
+		EXPECT_EQ("c~d", middleKey);
+
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		std::string_view innerKey, innerValue;
+		this->mJsonReader->ReadKey(innerKey);
+		EXPECT_EQ("A", innerKey);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(innerValue));
+		EXPECT_EQ("inner", innerValue);
+		EXPECT_EQ("a/b", outerKey);
+		EXPECT_EQ("c~d", middleKey);
+
+		this->mJsonReader->ReadValueSeparator();
+		this->mJsonReader->ReadKey(innerKey);
+		EXPECT_EQ("plain", innerKey);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(innerValue));
+		EXPECT_EQ("text", innerValue);
+		EXPECT_EQ("a/b", outerKey);
+		EXPECT_EQ("c~d", middleKey);
+
+		ASSERT_TRUE(this->mJsonReader->IsObjectEnd());
+		this->mJsonReader->CloseObject(true);
+
+		this->mJsonReader->ReadValueSeparator();
+		std::string_view secondKey;
+		this->mJsonReader->ReadKey(secondKey);
+		EXPECT_EQ("second", secondKey);
+		int32_t secondValue = 0;
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(secondValue));
+		EXPECT_EQ(2, secondValue);
+		EXPECT_EQ("a/b", outerKey);
+
+		this->mJsonReader->CloseObject(true);
+		EXPECT_EQ("a/b", outerKey);
+
+		this->mJsonReader->ReadValueSeparator();
+		std::string_view afterKey;
+		this->mJsonReader->ReadKey(afterKey);
+		EXPECT_EQ("after", afterKey);
+		int32_t afterValue = 0;
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(afterValue));
+		EXPECT_EQ(3, afterValue);
+
+		ASSERT_TRUE(this->mJsonReader->IsObjectEnd());
+		this->mJsonReader->CloseObject(true);
+		EXPECT_TRUE(this->mJsonReader->IsEnd());
+	}
+}
+
 #pragma warning(pop)

@@ -442,6 +442,130 @@ TEST(MsgPackArchive, ShouldReturnPathInArrayScopeWhenLoading)
 	TestGetPathInJsonArrayScopeWhenLoading<MsgPackArchive>();
 }
 
+namespace
+{
+	struct MsgPackNestedKeySource
+	{
+		struct Nested
+		{
+			int Value = 1;
+
+			template <typename TArchive>
+			void Serialize(TArchive& archive)
+			{
+				archive << BitSerializer::KeyValue("other", Value);
+			}
+		} Inner;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Inner);
+		}
+	};
+
+	struct MsgPackNestedKeyTarget
+	{
+		struct Nested
+		{
+			int Value = 0;
+
+			template <typename TArchive>
+			void Serialize(TArchive& archive)
+			{
+				archive << BitSerializer::KeyValue("c~d", Value, BitSerializer::Validate::Required());
+			}
+		} Inner;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Inner);
+		}
+	};
+
+	struct MsgPackArrayNestedKeySource
+	{
+		struct Nested
+		{
+			int Value = 1;
+
+			template <typename TArchive>
+			void Serialize(TArchive& archive)
+			{
+				archive << BitSerializer::KeyValue("other", Value);
+			}
+		};
+
+		std::vector<Nested> Items;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Items);
+		}
+	};
+
+	struct MsgPackArrayNestedKeyTarget
+	{
+		struct Nested
+		{
+			int Value = 0;
+
+			template <typename TArchive>
+			void Serialize(TArchive& archive)
+			{
+				archive << BitSerializer::KeyValue("c~d", Value, BitSerializer::Validate::Required());
+			}
+		};
+
+		std::vector<Nested> Items;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Items);
+		}
+	};
+}
+
+TEST(MsgPackArchive, ShouldEscapeNestedKeysInValidationPathFromStream)
+{
+	MsgPackNestedKeySource source;
+	std::stringstream stream;
+	BitSerializer::SaveObject<MsgPackArchive>(source, stream);
+	stream.seekg(0);
+
+	MsgPackNestedKeyTarget target;
+	const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<MsgPackArchive>(target, stream);
+	});
+	const auto& validationErrors = ex.GetValidationErrors();
+	ASSERT_EQ(1U, validationErrors.size());
+	EXPECT_NE(validationErrors.cend(), validationErrors.find("/a~1b/c~0d"));
+}
+
+TEST(MsgPackArchive, ShouldKeepNestedKeysInValidationPathThroughArrayFromStream)
+{
+	MsgPackArrayNestedKeySource source;
+	source.Items.emplace_back();
+	std::stringstream stream;
+	BitSerializer::SaveObject<MsgPackArchive>(source, stream);
+	stream.seekg(0);
+
+	MsgPackArrayNestedKeyTarget target;
+	const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<MsgPackArchive>(target, stream);
+	});
+	const auto& validationErrors = ex.GetValidationErrors();
+	ASSERT_EQ(1U, validationErrors.size());
+	const std::string& path = validationErrors.cbegin()->first;
+	EXPECT_EQ(0U, path.rfind("/a~1b/", 0));
+	constexpr std::string_view expectedSuffix = "/c~0d";
+	ASSERT_GE(path.size(), expectedSuffix.size());
+	EXPECT_EQ(expectedSuffix, std::string_view(path).substr(path.size() - expectedSuffix.size()));
+}
+
 //-----------------------------------------------------------------------------
 // Native `std::string_view` keys (passed through without conversion to key_type)
 //-----------------------------------------------------------------------------

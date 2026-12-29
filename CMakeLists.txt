@@ -252,6 +252,7 @@ add_library(common_impl OBJECT
     "src/common/encoded_stream_reader.cpp"
     "src/common/encoded_stream_writer.h"
     "src/common/encoded_stream_writer.cpp"
+    "src/common/key_buffer_stack.h"
 )
 if(MSVC)
     bitserializer_set_compile_pdb(common_impl "bitserializer-common")

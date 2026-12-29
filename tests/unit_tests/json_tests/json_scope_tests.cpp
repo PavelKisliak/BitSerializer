@@ -172,6 +172,35 @@ namespace
 		std::istringstream stream(json);
 		AssertNestedReadScopesPropagateTraits<TFormat>(stream);
 	}
+
+	template <BitSerializer::ArchiveType TFormat, typename TInput>
+	void AssertObjectPathEscapesTokens(TInput&& input)
+	{
+		using JsonArchiveType = BitSerializer::Json::JsonArchiveWith<TFormat>;
+
+		const BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		typename JsonArchiveType::input_archive_type inputArchive(input, context);
+
+		auto rootScope = inputArchive.OpenObjectScope(0);
+		ASSERT_TRUE(rootScope.IsOpened());
+
+		auto objectScope = rootScope.OpenObjectScope("a/b", 0);
+		ASSERT_TRUE(objectScope.IsOpened());
+		EXPECT_EQ("/a~1b", objectScope.GetPath().ToString());
+
+		std::vector<std::string> actualPaths;
+		ASSERT_NO_THROW(objectScope.VisitKeys([&objectScope, &actualPaths](auto&& key)
+		{
+			const std::string currentKey(key);
+			actualPaths.emplace_back(objectScope.GetPath().ToString());
+			int value = 0;
+			EXPECT_EQ(BitSerializer::SerializationResult::Value, objectScope.SerializeValue(currentKey, value));
+		}));
+
+		const std::vector<std::string> expectedPaths{ "/a~1b/c~0d", "/a~1b/" };
+		EXPECT_EQ(expectedPaths, actualPaths);
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -376,4 +405,15 @@ TEST(JsonReadScope, ShouldPropagateArchiveTraitsToNestedScopes)
 {
 	AssertNestedReadScopesPropagateTraits<BitSerializer::ArchiveType::Json>();
 	AssertNestedReadScopesPropagateTraits<BitSerializer::ArchiveType::Jsonc>();
+}
+
+TEST(JsonReadScope, ShouldEscapeKeysInPath)
+{
+	const std::string json = R"({"a/b":{"c~d":1,"":2}})";
+	AssertObjectPathEscapesTokens<BitSerializer::ArchiveType::Json>(json);
+	std::istringstream stream(json);
+	AssertObjectPathEscapesTokens<BitSerializer::ArchiveType::Json>(stream);
+	AssertObjectPathEscapesTokens<BitSerializer::ArchiveType::Jsonc>(json);
+	std::istringstream jsoncStream(json);
+	AssertObjectPathEscapesTokens<BitSerializer::ArchiveType::Jsonc>(jsoncStream);
 }

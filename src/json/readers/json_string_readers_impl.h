@@ -506,8 +506,8 @@ namespace BitSerializer::Json::Detail
 	}
 #endif
 
-	template <ArchiveType TFormat>
-	bool ReadString(std::string_view inputData, size_t& pos, std::string_view& outValue, size_t& line, std::string& buffer)
+	template <ArchiveType TFormat, typename TGetBuffer>
+	bool ReadString(std::string_view inputData, size_t& pos, std::string_view& outValue, size_t& line, TGetBuffer&& getBuffer)
 	{
 		char ch = SkipWhitespaceAndPeek<TFormat>(inputData, pos, line);
 		if (ch == 0) {
@@ -537,6 +537,7 @@ namespace BitSerializer::Json::Detail
 
 		// Slow path: string contains escape sequences - copy runs between escapes
 		pos = firstEscape;
+		std::string& buffer = getBuffer();
 		buffer.clear();
 
 		const size_t size = inputData.size();
@@ -664,6 +665,7 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	JsonStringReader<TFormat>::JsonStringReader(std::string_view inputData) noexcept
 		: mInputData(inputData)
+		, mCurrentKeyBuffer(&mKeyBuffers.GetFirstBuffer())
 	{
 	}
 
@@ -698,7 +700,8 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	void JsonStringReader<TFormat>::ReadKey(std::string_view& key)
 	{
-		if (ReadString<TFormat>(mInputData, mPos, key, mLineNumber, mBuffer))
+		if (ReadString<TFormat>(mInputData, mPos, key, mLineNumber,
+			[this]() -> std::string& { return *mCurrentKeyBuffer; }))
 		{
 			if (!TryConsumeColon<TFormat>(mInputData, mPos, mLineNumber)) {
 				throw ParsingException("Missing a colon between key and value", mLineNumber, mPos);
@@ -855,7 +858,8 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	SerializationResult JsonStringReader<TFormat>::ReadValue(std::string_view& value)
 	{
-		if (ReadString<TFormat>(mInputData, mPos, value, mLineNumber, mBuffer)) {
+		if (ReadString<TFormat>(mInputData, mPos, value, mLineNumber,
+			[this]() -> std::string& { return mValueBuffer; })) {
 			return SerializationResult::Value;
 		}
 
@@ -866,7 +870,8 @@ namespace BitSerializer::Json::Detail
 	SerializationResult JsonStringReader<TFormat>::ReadValue(std::string& value)
 	{
 		std::string_view result;
-		if (ReadString<TFormat>(mInputData, mPos, result, mLineNumber, value))
+		if (ReadString<TFormat>(mInputData, mPos, result, mLineNumber,
+			[&value]() -> std::string& { return value; }))
 		{
 			// The escaped path writes directly into `value`; the unescaped path returns a view
 			// into the input document and still requires a copy.
@@ -1010,6 +1015,8 @@ namespace BitSerializer::Json::Detail
 		if (ch == '{')
 		{
 			++mPos;
+			++mObjectDepth;
+			mCurrentKeyBuffer = &mKeyBuffers.GetBuffer(mObjectDepth);
 			return SerializationResult::Value;
 		}
 
@@ -1058,6 +1065,10 @@ namespace BitSerializer::Json::Detail
 	template <ArchiveType TFormat>
 	void JsonStringReader<TFormat>::CloseObject(bool expectedComma)
 	{
+		if (mObjectDepth > 0) {
+			--mObjectDepth;
+		}
+		mCurrentKeyBuffer = &mKeyBuffers.GetBuffer(mObjectDepth > 0 ? mObjectDepth : 1);
 		constexpr bool AllowTrailingCommas = HasFeature(GetFormatFeatures(TFormat), JsonFeatures::TrailingCommas);
 		while (const char ch = SkipWhitespaceAndPeek<TFormat>(mInputData, mPos, mLineNumber))
 		{

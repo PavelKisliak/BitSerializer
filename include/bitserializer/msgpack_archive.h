@@ -278,6 +278,28 @@ public:
 	virtual char ReadBinary() = 0;
 
 	virtual void SkipValue() = 0;
+
+	/**
+	 * @brief Reads a string key for an object scope.
+	 *
+	 * The default implementation delegates to `ReadValue(std::string_view&)`.
+	 * Readers that keep per-depth key buffers or optimize key dispatch override it.
+	 */
+	virtual SerializationResult ReadKeyValue(std::string_view& key) { return ReadValue(key); }
+
+	/**
+	 * @brief Gets the mutable object nesting depth used to select key buffers.
+	 *
+	 * Returns `nullptr` when the reader does not keep per-depth key buffers.
+	 * MsgPack object scopes increment the value on open and decrement it on close.
+	 * The returned pointer belongs to the reader and must stay valid while any
+	 * object scope is alive; readers that return a non-null pointer must not be
+	 * copied or moved.
+	 */
+	[[nodiscard]] size_t* GetObjectDepthPtr() const noexcept { return mObjectDepthPtr; }
+
+protected:
+	size_t* mObjectDepthPtr = nullptr;
 };
 
 /**
@@ -799,7 +821,13 @@ public:
 		, mMsgPackReader(msgPackReader)
 		, mStartPos(msgPackReader->GetPosition())
 		, mSize(mapSize)
-	{ }
+	{
+		mObjectDepthPtr = mMsgPackReader->GetObjectDepthPtr();
+		if (mObjectDepthPtr)
+		{
+			++*mObjectDepthPtr;
+		}
+	}
 
 	template <SerializationResult TResult>
 	MsgPackReadObjectScope(ScopeUnopened<TResult> unopened, SerializationContext& serializationContext) noexcept
@@ -814,6 +842,10 @@ public:
 	{
 		if (IsOpened())
 		{
+			if (mObjectDepthPtr)
+			{
+				--*mObjectDepthPtr;
+			}
 			try
 			{
 				ResetKey();
@@ -970,7 +1002,7 @@ private:
 		switch (mMsgPackReader->ReadValueType())
 		{
 		case ValueType::String:
-			if (auto& ref = mCurrentKey.GetValueRef<std::string_view>(); mMsgPackReader->ReadValue(ref) == SerializationResult::Value) {
+			if (auto& ref = mCurrentKey.GetValueRef<std::string_view>(); mMsgPackReader->ReadKeyValue(ref) == SerializationResult::Value) {
 				callback(ref);
 			}
 			break;
@@ -1047,6 +1079,7 @@ private:
 	size_t mStartPos;
 	const size_t mSize;
 	size_t mIndex = 0;
+	size_t* mObjectDepthPtr = nullptr;
 	msgpack_variable_key mCurrentKey;
 };
 

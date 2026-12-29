@@ -1754,3 +1754,92 @@ TYPED_TEST(MsgPackReaderTest, ShouldSkipMapWhenSizeFitToUint32)
 	EXPECT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
 	ASSERT_EQ(true, value);
 }
+
+TYPED_TEST(MsgPackReaderTest, ShouldKeepParentKeyValidAcrossNestedObjectReads)
+{
+	// {"outer":{"inner":"value"}}
+	std::string data;
+	data += '\x81';
+	data += '\xA5'; data += "outer";
+	data += '\x81';
+	data += '\xA5'; data += "inner";
+	data += '\xA5'; data += "value";
+	this->PrepareReader(std::move(data));
+
+	size_t mapSize = 0;
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(mapSize));
+	ASSERT_EQ(1U, mapSize);
+
+	size_t* objectDepth = this->mMsgPackReader->GetObjectDepthPtr();
+	if (objectDepth)
+	{
+		*objectDepth = 1;
+	}
+	std::string_view outerKey;
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadKeyValue(outerKey));
+	EXPECT_EQ("outer", outerKey);
+
+	size_t nestedMapSize = 0;
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadMapSize(nestedMapSize));
+	ASSERT_EQ(1U, nestedMapSize);
+	if (objectDepth)
+	{
+		*objectDepth = 2;
+	}
+
+	std::string_view innerKey, value;
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadKeyValue(innerKey));
+	EXPECT_EQ("inner", innerKey);
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mMsgPackReader->ReadValue(value));
+	EXPECT_EQ("value", value);
+	EXPECT_EQ("outer", outerKey);
+	EXPECT_EQ("inner", innerKey);
+
+	if (objectDepth)
+	{
+		*objectDepth = 1;
+	}
+	EXPECT_EQ("outer", outerKey);
+}
+
+TEST(MsgPackReaderScopeTest, ShouldTrackObjectDepthAcrossNestedScopes)
+{
+	// {"outer":{"inner":"value"}}
+	std::string data;
+	data += '\x81';
+	data += '\xA5'; data += "outer";
+	data += '\x81';
+	data += '\xA5'; data += "inner";
+	data += '\xA5'; data += "value";
+	std::istringstream stream(data);
+	BitSerializer::MsgPack::Detail::MsgPackStreamReader reader(stream);
+	BitSerializer::SerializationOptions options;
+	BitSerializer::SerializationContext context(options);
+
+	size_t* objectDepth = reader.GetObjectDepthPtr();
+	ASSERT_NE(nullptr, objectDepth);
+	EXPECT_EQ(0U, *objectDepth);
+
+	size_t mapSize = 0;
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, reader.ReadMapSize(mapSize));
+	ASSERT_EQ(1U, mapSize);
+	{
+		BitSerializer::MsgPack::Detail::MsgPackReadObjectScope outerScope(mapSize, &reader, context);
+		ASSERT_TRUE(outerScope.IsOpened());
+		EXPECT_EQ(1U, *objectDepth);
+
+		{
+			BitSerializer::MsgPack::Detail::MsgPackReadObjectScope unopenedScope(
+				BitSerializer::ScopeUnopened<BitSerializer::SerializationResult::Absent>{}, context);
+			EXPECT_FALSE(unopenedScope.IsOpened());
+			EXPECT_EQ(1U, *objectDepth);
+		}
+		{
+			auto innerScope = outerScope.OpenObjectScope("outer", 0);
+			ASSERT_TRUE(innerScope.IsOpened());
+			EXPECT_EQ(2U, *objectDepth);
+		}
+		EXPECT_EQ(1U, *objectDepth);
+	}
+	EXPECT_EQ(0U, *objectDepth);
+}

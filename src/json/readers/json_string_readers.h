@@ -4,6 +4,7 @@
 *******************************************************************************/
 #pragma once
 #include "bitserializer/json_archive.h"
+#include "common/key_buffer_stack.h"
 
 
 namespace BitSerializer::Json::Detail
@@ -20,6 +21,11 @@ namespace BitSerializer::Json::Detail
 		static constexpr bool is_stream_based = false;
 
 		JsonStringReader(std::string_view inputData) noexcept;
+
+		JsonStringReader(const JsonStringReader&) = delete;
+		JsonStringReader(JsonStringReader&&) = delete;
+		JsonStringReader& operator=(const JsonStringReader&) = delete;
+		JsonStringReader& operator=(JsonStringReader&&) = delete;
 
 		[[nodiscard]] size_t GetPosition() const noexcept override { return mPos; }
 		void SetPosition(size_t pos) override;
@@ -70,7 +76,10 @@ namespace BitSerializer::Json::Detail
 		size_t mPos = 0;
 		size_t mLineNumber = 1;
 		std::string_view mInputData;
-		std::string mBuffer;
+		BitSerializer::Detail::KeyBufferStack mKeyBuffers;
+		std::string mValueBuffer;
+		std::string* mCurrentKeyBuffer = nullptr;
+		size_t mObjectDepth = 0;
 	};
 
 	extern template class JsonStringReader<ArchiveType::Json>;

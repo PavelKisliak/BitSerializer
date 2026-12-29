@@ -641,6 +641,53 @@ TEST(JsonArchive, ShouldReturnPathInArrayScopeWhenLoading)
 	TestGetPathInJsonArrayScopeWhenLoading<JsonArchive>();
 }
 
+namespace
+{
+	struct SpecialKeyNestedModel
+	{
+		int Value = 0;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("c~d", Value, BitSerializer::Validate::Required());
+		}
+	};
+
+	struct SpecialKeyModel
+	{
+		SpecialKeyNestedModel Nested;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Nested);
+		}
+	};
+}
+
+TEST(JsonArchive, ShouldEscapeKeysInValidationPath)
+{
+	const std::string json = R"({"a/b":{"other":1}})";
+
+	SpecialKeyModel actual;
+	const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<JsonArchive>(actual, json);
+	});
+	const auto& validationErrors = ex.GetValidationErrors();
+	ASSERT_EQ(1U, validationErrors.size());
+	EXPECT_NE(validationErrors.cend(), validationErrors.find("/a~1b/c~0d"));
+
+	std::istringstream stream(json);
+	SpecialKeyModel streamActual;
+	const auto streamEx = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<JsonArchive>(streamActual, stream);
+	});
+	const auto& streamValidationErrors = streamEx.GetValidationErrors();
+	ASSERT_EQ(1U, streamValidationErrors.size());
+	EXPECT_NE(streamValidationErrors.cend(), streamValidationErrors.find("/a~1b/c~0d"));
+}
+
 //-----------------------------------------------------------------------------
 // Tests format output JSON
 //-----------------------------------------------------------------------------

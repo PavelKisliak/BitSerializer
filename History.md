@@ -41,6 +41,7 @@
 - Fixed loading an empty XML element into `std::nullptr_t`.
 - Fixed an empty JSON object key triggering an assertion in Debug and desynchronizing `VisitKeys`/map loading in Release.
 - Fixed JSON and CSV position tracking, seeking, skipping and trimming when reading valid UTF-16/UTF-32 streams with non-ASCII or non-BMP text.
+- Fixed nested JSON/MsgPack path reporting on stream input, where a child object read overwrote the parent key.
 
 ## 0.91 (20 Nov 2026)
 

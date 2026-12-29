@@ -724,6 +724,11 @@ namespace BitSerializer::MsgPack::Detail
 		throw ParsingException("No more values to read", 0, mPos);
 	}
 
+	SerializationResult MsgPackStringReader::ReadKeyValue(std::string_view& key)
+	{
+		return ReadValue(key);
+	}
+
 	SerializationResult MsgPackStringReader::ReadValue(BinTimestamp& timestamp)
 	{
 		ExtTypeInfo extTypeInfo;
@@ -1133,7 +1138,9 @@ namespace BitSerializer::MsgPack::Detail
 {
 	MsgPackStreamReader::MsgPackStreamReader(std::istream& inputStream) noexcept
 		: mBinaryStreamReader(inputStream)
-	{ }
+	{
+		mObjectDepthPtr = &mObjectDepth;
+	}
 
 	ValueType MsgPackStreamReader::ReadValueType()
 	{
@@ -1272,6 +1279,16 @@ namespace BitSerializer::MsgPack::Detail
 
 	SerializationResult MsgPackStreamReader::ReadValue(std::string_view& value)
 	{
+		return ReadStringInto(mValueBuffer, value);
+	}
+
+	SerializationResult MsgPackStreamReader::ReadKeyValue(std::string_view& key)
+	{
+		return ReadStringInto(mKeyBuffers.GetBuffer(mObjectDepth), key);
+	}
+
+	SerializationResult MsgPackStreamReader::ReadStringInto(std::string& buffer, std::string_view& value)
+	{
 		if (const auto byteCode = mBinaryStreamReader.PeekByte())
 		{
 			size_t remainingSize;
@@ -1306,13 +1323,13 @@ namespace BitSerializer::MsgPack::Detail
 				return HandleMismatchedType(mBinaryStreamReader, ReadValueType());
 			}
 
-			mBuffer.clear();
-			mBuffer.reserve(remainingSize);
+			buffer.clear();
+			buffer.reserve(remainingSize);
 			while (remainingSize != 0)
 			{
 				if (const std::string_view chunk = mBinaryStreamReader.ReadUpTo(remainingSize); !chunk.empty())
 				{
-					mBuffer += chunk;
+					buffer += chunk;
 					remainingSize -= chunk.size();
 				}
 				else
@@ -1320,7 +1337,7 @@ namespace BitSerializer::MsgPack::Detail
 					throw ParsingException("Unexpected end of input archive", 0, mBinaryStreamReader.GetPosition());
 				}
 			}
-			value = mBuffer;
+			value = buffer;
 			return SerializationResult::Value;
 		}
 		throw ParsingException("No more values to read", 0, mBinaryStreamReader.GetPosition());

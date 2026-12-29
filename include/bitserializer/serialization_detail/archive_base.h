@@ -5,6 +5,7 @@
 #pragma once
 #include <cstdint>
 #include <tuple>
+#include "bitserializer/archive_path.h"
 #include "bitserializer/serialization_detail/serialization_context.h"
 #include "bitserializer/conversion_detail/convert_enum.h"
 

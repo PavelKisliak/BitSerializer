@@ -289,11 +289,11 @@ TEST(JsonReadObjectScope, ShouldIncludeEmptyKeyInPath)
 	ASSERT_NO_THROW(objectScope.VisitKeys([&objectScope, &actualPaths, &actualValues, &pathsAfterReading](auto&& key)
 	{
 		const std::string currentKey(key);
-		actualPaths.push_back(objectScope.GetPath());
+		actualPaths.push_back(objectScope.GetPath().ToString());
 		int value = 0;
 		EXPECT_EQ(BitSerializer::SerializationResult::Value, objectScope.SerializeValue(currentKey, value));
 		actualValues.push_back(value);
-		pathsAfterReading.push_back(objectScope.GetPath());
+		pathsAfterReading.push_back(objectScope.GetPath().ToString());
 	}));
 
 	const std::vector<std::string> expectedPaths{ "/", "/a" };
@@ -320,16 +320,16 @@ TEST(JsonReadObjectScope, ShouldIncludeEmptyKeyInNestedPath)
 		const std::string outerKey = "outer";
 		auto outerScope = rootScope.OpenObjectScope(outerKey, 0);
 		ASSERT_TRUE(outerScope.IsOpened());
-		EXPECT_EQ("/outer", outerScope.GetPath());
+		EXPECT_EQ("/outer", outerScope.GetPath().ToString());
 
 		ASSERT_NO_THROW(outerScope.VisitKeys([&outerScope, &actualPaths, &actualValues, &pathsAfterReading](auto&& key)
 		{
 			const std::string currentKey(key);
-			actualPaths.push_back(outerScope.GetPath());
+			actualPaths.push_back(outerScope.GetPath().ToString());
 			int value = 0;
 			EXPECT_EQ(BitSerializer::SerializationResult::Value, outerScope.SerializeValue(currentKey, value));
 			actualValues.push_back(value);
-			pathsAfterReading.push_back(outerScope.GetPath());
+			pathsAfterReading.push_back(outerScope.GetPath().ToString());
 		}));
 	}
 
@@ -339,7 +339,7 @@ TEST(JsonReadObjectScope, ShouldIncludeEmptyKeyInNestedPath)
 	EXPECT_EQ(expectedPaths, actualPaths);
 	EXPECT_EQ(expectedValues, actualValues);
 	EXPECT_EQ(expectedPathsAfterReading, pathsAfterReading);
-	EXPECT_EQ("", rootScope.GetPath());
+	EXPECT_EQ("", rootScope.GetPath().ToString());
 }
 
 //-----------------------------------------------------------------------------
@@ -358,7 +358,7 @@ TEST(JsonReadObjectScope, ShouldCleanUpStateWhenVisitKeysCallbackThrows)
 	{
 		throw std::runtime_error("test");
 	}), std::runtime_error);
-	EXPECT_EQ("/", objectScope.GetPath());
+	EXPECT_EQ("/", objectScope.GetPath().ToString());
 
 	std::vector<std::string> actualKeys;
 	ASSERT_NO_THROW(objectScope.VisitKeys([&actualKeys](auto&& key)

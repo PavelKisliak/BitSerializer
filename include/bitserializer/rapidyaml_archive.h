@@ -169,12 +169,31 @@ namespace BitSerializer::Yaml::RapidYaml {
 			 * @brief Gets the current path in YAML.
 			 */
 			[[nodiscard]]
-			virtual std::string GetPath() const
+			virtual ArchivePath GetPath() const
 			{
-				const auto localPath = mParentKey.empty()
-					? Convert::ToString(mParentKey)
-					: path_separator + Convert::ToString(mParentKey);
-				return mParent == nullptr ? localPath : mParent->GetPath() + localPath;
+				ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPath();
+				// Null data marks a scope without a parent key (root or array-element scope).
+				if (mParentKey.data() != nullptr)
+				{
+					path.AppendKey(Convert::ToString(mParentKey));
+				}
+				return path;
+			}
+
+			/**
+			 * @brief Normalizes an absent parent key to a non-null empty view.
+			 *
+			 * A default-constructed `key_type_view` has null `data()` and denotes an absent key.
+			 * A real empty key remains distinguishable as a non-null view with zero size.
+			 */
+			[[nodiscard]] static key_type_view NormalizeParentKey(key_type_view parentKey) noexcept
+			{
+				if (parentKey.data() == nullptr)
+				{
+					static constexpr typename key_type_view::value_type emptyKey[1] = {};
+					return { emptyKey };
+				}
+				return parentKey;
 			}
 
 		protected:
@@ -310,9 +329,11 @@ namespace BitSerializer::Yaml::RapidYaml {
 			 * @brief Gets the current path in YAML.
 			 */
 			[[nodiscard]]
-			std::string GetPath() const override
+			ArchivePath GetPath() const override
 			{
-				return RapidYamlScopeBase::GetPath() + path_separator + Convert::ToString(mIndex);
+				ArchivePath path = RapidYamlScopeBase::GetPath();
+				path.AppendIndex(mIndex);
+				return path;
 			}
 
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
@@ -559,7 +580,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 					}
 					if (yamlValue.is_map())
 					{
-						return RapidYamlObjectScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), this, key);
+						return RapidYamlObjectScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), this, RapidYamlScopeBase::NormalizeParentKey(key));
 					}
 					if (IsNullNode(yamlValue)) {
 						return RapidYamlObjectScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
@@ -572,7 +593,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 					auto yamlValue = mNode.append_child();
 					SetNodeKey(yamlValue, key);
 					SetNodeAsMap(yamlValue);
-					return RapidYamlObjectScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), this, key);
+					return RapidYamlObjectScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), this, RapidYamlScopeBase::NormalizeParentKey(key));
 				}
 			}
 
@@ -590,7 +611,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 					}
 					if (yamlValue.is_seq())
 					{
-						return RapidYamlArrayScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), yamlValue.num_children(), this, key);
+						return RapidYamlArrayScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), yamlValue.num_children(), this, RapidYamlScopeBase::NormalizeParentKey(key));
 					}
 					if (IsNullNode(yamlValue)) {
 						return RapidYamlArrayScope<TMode>(ScopeUnopened<SerializationResult::Null>{}, ArchiveScope<TMode>::GetContext());
@@ -603,7 +624,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 					auto yamlValue = mNode.append_child();
 					SetNodeKey(yamlValue, key);
 					SetNodeAsSeq(yamlValue);
-					return RapidYamlArrayScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), 0, this, key);
+					return RapidYamlArrayScope<TMode>(yamlValue, ArchiveScope<TMode>::GetContext(), 0, this, RapidYamlScopeBase::NormalizeParentKey(key));
 				}
 			}
 		};

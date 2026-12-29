@@ -270,8 +270,8 @@ public:
 	/**
 	 * @brief Gets the current path in XML.
 	 */
-	[[nodiscard]] std::string GetPath() const {
-		return PugiXmlExtensions::GetPath(mNode);
+	[[nodiscard]] ArchivePath GetPath() const {
+		return ArchivePath::FromRaw(PugiXmlExtensions::GetPath(mNode));
 	}
 
 	/**
@@ -392,8 +392,8 @@ public:
 	/**
 	 * @brief Gets the current path in XML.
 	 */
-	[[nodiscard]] std::string GetPath() const {
-		return PugiXmlExtensions::GetPath(mNode);
+	[[nodiscard]] ArchivePath GetPath() const {
+		return ArchivePath::FromRaw(PugiXmlExtensions::GetPath(mNode));
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>, int> = 0>
@@ -514,8 +514,8 @@ public:
 	/**
 	 * @brief Gets the current path in XML.
 	 */
-	[[nodiscard]] std::string GetPath() const {
-		return PugiXmlExtensions::GetPath(mNode);
+	[[nodiscard]] ArchivePath GetPath() const {
+		return ArchivePath::FromRaw(PugiXmlExtensions::GetPath(mNode));
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>
@@ -646,8 +646,8 @@ public:
 	/**
 	 * @brief Gets the current path in XML.
 	 */
-	[[nodiscard]] std::string GetPath() const {
-		return PugiXmlExtensions::GetPath(mRootXml);
+	[[nodiscard]] ArchivePath GetPath() const {
+		return ArchivePath::FromRaw(PugiXmlExtensions::GetPath(mRootXml));
 	}
 
 	PugiXmlArrayScope<TMode> OpenArrayScope(size_t)

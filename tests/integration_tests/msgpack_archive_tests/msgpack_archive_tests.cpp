@@ -434,6 +434,7 @@ TEST(MsgPackArchive, SerializeClassWithTimestampAsKey)
 TEST(MsgPackArchive, ShouldReturnPathInObjectScopeWhenLoading)
 {
 	TestGetPathInJsonObjectScopeWhenLoading<MsgPackArchive>();
+	TestGetPathEscapesKeysInObjectScope<MsgPackArchive>();
 }
 
 TEST(MsgPackArchive, ShouldReturnPathInArrayScopeWhenLoading)

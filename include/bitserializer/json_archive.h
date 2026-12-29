@@ -543,7 +543,7 @@ public:
 	/**
 	 * @brief Gets the current path in Json.
 	 */
-	[[nodiscard]] static constexpr std::string_view GetPath() noexcept
+	[[nodiscard]] static ArchivePath GetPath() noexcept
 	{
 		return {};
 	}
@@ -605,10 +605,9 @@ public:
 	/**
 	 * @brief Gets the current path in Json.
 	 */
-	[[nodiscard]] virtual std::string GetPath() const
+	[[nodiscard]] virtual ArchivePath GetPath() const
 	{
-		std::string path = mParentScope ? mParentScope->GetPath() : std::string();
-		return path;
+		return mParentScope ? mParentScope->GetPath() : ArchivePath{};
 	}
 
 	virtual void OnFinishChildScope() {}
@@ -667,11 +666,10 @@ public:
 	/**
 	 * @brief Gets the current path in Json.
 	 */
-	[[nodiscard]] std::string GetPath() const override
+	[[nodiscard]] ArchivePath GetPath() const override
 	{
-		std::string path = JsonReadScopeBase<TFormat>::GetPath();
-		path.push_back(JsonReadScopeBase<TFormat>::path_separator);
-		path += Convert::ToString(mIndex);
+		ArchivePath path = JsonReadScopeBase<TFormat>::GetPath();
+		path.AppendIndex(mIndex);
 		return path;
 	}
 
@@ -827,13 +825,12 @@ public:
 	 * An empty key that is still pending is appended as a trailing separator.
 	 * In a nested path this adds an empty segment.
 	 */
-	[[nodiscard]] std::string GetPath() const override
+	[[nodiscard]] ArchivePath GetPath() const override
 	{
-		std::string path = JsonReadScopeBase<TFormat>::GetPath();
+		ArchivePath path = JsonReadScopeBase<TFormat>::GetPath();
 		if (mHasCurrentKey)
 		{
-			path.push_back(JsonReadScopeBase<TFormat>::path_separator);
-			path += mCurrentKey;
+			path.AppendKey(mCurrentKey);
 		}
 		return path;
 	}
@@ -1056,7 +1053,7 @@ public:
 	/**
 	 * @brief Gets the current path in Json.
 	 */
-	[[nodiscard]] static constexpr std::string_view GetPath() noexcept
+	[[nodiscard]] static ArchivePath GetPath() noexcept
 	{
 		return {};
 	}

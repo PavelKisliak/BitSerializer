@@ -248,6 +248,7 @@ TEST(RapidYamlArchive, SerializeClassWithSkippingFields)
 TEST(RapidYamlArchive, ShouldReturnPathInObjectScopeWhenLoading)
 {
 	TestGetPathInJsonObjectScopeWhenLoading<YamlArchive>();
+	TestGetPathEscapesKeysInObjectScope<YamlArchive>();
 }
 
 TEST(RapidYamlArchive, ShouldReturnPathInObjectScopeWhenSaving)

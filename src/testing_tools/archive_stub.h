@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <variant>
@@ -134,7 +135,7 @@ namespace BitSerializer
 			using typename ArchiveStubTraits<TConfig>::string_view_type;
 			using ArchiveStubTraits<TConfig>::path_separator;
 
-			explicit ArchiveStubScopeBase(TestIoDataPtr<TConfig> node, ArchiveStubScopeBase* parent = nullptr, key_type parentKey = key_type())
+			explicit ArchiveStubScopeBase(TestIoDataPtr<TConfig> node, ArchiveStubScopeBase* parent = nullptr, std::optional<key_type> parentKey = std::nullopt)
 				: mNode(std::move(node))
 				, mParent(parent)
 				, mParentKey(std::move(parentKey))
@@ -144,13 +145,14 @@ namespace BitSerializer
 			/**
 			 * @brief Gets the current path within the serialized object graph.
 			 */
-			[[nodiscard]] virtual std::string GetPath() const
+			[[nodiscard]] virtual ArchivePath GetPath() const
 			{
-				const std::string localPath = mParentKey.empty()
-					? Convert::ToString(mParentKey)
-					: path_separator + Convert::ToString(mParentKey);
-
-				return mParent == nullptr ? localPath : mParent->GetPath() + localPath;
+				ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPath();
+				if (mParentKey.has_value())
+				{
+					path.AppendKey(Convert::ToString(*mParentKey));
+				}
+				return path;
 			}
 
 		protected:
@@ -315,7 +317,7 @@ namespace BitSerializer
 
 			TestIoDataPtr<TConfig> mNode;
 			ArchiveStubScopeBase* mParent;
-			key_type mParentKey;
+			std::optional<key_type> mParentKey;
 		};
 
 		/**
@@ -329,9 +331,9 @@ namespace BitSerializer
 			using typename ArchiveStubScopeBase<TConfig>::string_view_type;
 			using ArchiveStubScopeBase<TConfig>::path_separator;
 
-			ArchiveStubArrayScope(TestIoDataPtr<TConfig> node, SerializationContext& context, ArchiveStubScopeBase<TConfig>* parent = nullptr, const key_type& parentKey = key_type())
+			ArchiveStubArrayScope(TestIoDataPtr<TConfig> node, SerializationContext& context, ArchiveStubScopeBase<TConfig>* parent = nullptr, std::optional<key_type> parentKey = std::nullopt)
 				: ArchiveScope<TMode>(context)
-				, ArchiveStubScopeBase<TConfig>(std::move(node), parent, parentKey)
+				, ArchiveStubScopeBase<TConfig>(std::move(node), parent, std::move(parentKey))
 			{
 				assert(std::holds_alternative<TestIoDataArrayPtr<TConfig>>(*this->mNode));
 			}
@@ -346,9 +348,11 @@ namespace BitSerializer
 			/**
 			 * @brief Gets the current path including index position in the array.
 			 */
-			[[nodiscard]] std::string GetPath() const override
+			[[nodiscard]] ArchivePath GetPath() const override
 			{
-				return ArchiveStubScopeBase<TConfig>::GetPath() + path_separator + Convert::ToString(mIndex);
+				ArchivePath path = ArchiveStubScopeBase<TConfig>::GetPath();
+				path.AppendIndex(mIndex);
+				return path;
 			}
 
 			/**
@@ -529,9 +533,9 @@ namespace BitSerializer
 			using typename ArchiveStubScopeBase<TConfig>::string_view_type;
 			using ArchiveStubScopeBase<TConfig>::path_separator;
 
-			ArchiveStubObjectScope(TestIoDataPtr<TConfig> node, SerializationContext& context, ArchiveStubScopeBase<TConfig>* parent = nullptr, const key_type& parentKey = key_type())
+			ArchiveStubObjectScope(TestIoDataPtr<TConfig> node, SerializationContext& context, ArchiveStubScopeBase<TConfig>* parent = nullptr, std::optional<key_type> parentKey = std::nullopt)
 				: ArchiveScope<TMode>(context)
-				, ArchiveStubScopeBase<TConfig>(std::move(node), parent, parentKey)
+				, ArchiveStubScopeBase<TConfig>(std::move(node), parent, std::move(parentKey))
 			{
 				assert(std::holds_alternative<TestIoDataObjectPtr<TConfig>>(*this->mNode));
 			}

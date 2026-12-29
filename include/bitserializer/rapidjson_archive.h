@@ -83,12 +83,31 @@ public:
 	/**
 	 * @brief Gets the current path in JSON (RFC 6901 - JSON Pointer).
 	 */
-	[[nodiscard]] virtual std::string GetPath() const
+	[[nodiscard]] virtual ArchivePath GetPath() const
 	{
-		const std::string localPath = mParentKey.empty()
-			? std::string()
-			: RapidJsonArchiveTraits<TEncoding>::path_separator + Convert::ToString(mParentKey);
-		return mParent == nullptr ? localPath : mParent->GetPath() + localPath;
+		ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPath();
+		// Null data marks a scope without a parent key (root or array-element scope).
+		if (mParentKey.data() != nullptr)
+		{
+			path.AppendKey(Convert::ToString(mParentKey));
+		}
+		return path;
+	}
+
+	/**
+	 * @brief Normalizes an absent parent key to a non-null empty view.
+	 *
+	 * A default-constructed `key_type_view` has null `data()` and denotes an absent key.
+	 * A real empty key remains distinguishable as a non-null view with zero size.
+	 */
+	[[nodiscard]] static key_type_view NormalizeParentKey(key_type_view parentKey) noexcept
+	{
+		if (parentKey.data() == nullptr)
+		{
+			static constexpr typename key_type_view::value_type emptyKey[1] = {};
+			return { emptyKey };
+		}
+		return parentKey;
 	}
 
 protected:
@@ -213,7 +232,7 @@ public:
 	/**
 	 * @brief Gets the current path in JSON (RFC 6901 - JSON Pointer).
 	 */
-	[[nodiscard]] std::string GetPath() const override
+	[[nodiscard]] ArchivePath GetPath() const override
 	{
 		int64_t index;
 		if constexpr (TMode == SerializeMode::Load) {
@@ -222,7 +241,9 @@ public:
 		else {
 			index = this->mNode->GetArray().Size();
 		}
-		return RapidJsonScopeBase<TEncoding>::GetPath() + RapidJsonArchiveTraits<TEncoding>::path_separator + Convert::ToString(index);
+		ArchivePath path = RapidJsonScopeBase<TEncoding>::GetPath();
+		path.AppendIndex(static_cast<size_t>(index));
+		return path;
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>, int> = 0>
@@ -462,7 +483,7 @@ public:
 			{
 				if (jsonValue->IsObject())
 				{
-					return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(jsonValue, mAllocator, this->GetContext(), this, Convert::ToStringView(key));
+					return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(jsonValue, mAllocator, this->GetContext(), this, RapidJsonScopeBase<TEncoding>::NormalizeParentKey(Convert::ToStringView(key)));
 				}
 				if (jsonValue->IsNull()) {
 					return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
@@ -476,7 +497,7 @@ public:
 		{
 			SaveJsonValue(Convert::ToStringView(key), RapidJsonNode(rapidjson::kObjectType));
 			auto& insertedMember = FindMember(key)->value;
-			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(&insertedMember, mAllocator, this->GetContext(), this, Convert::ToStringView(key));
+			return RapidJsonObjectScope<TMode, TEncoding, TAllocator>(&insertedMember, mAllocator, this->GetContext(), this, RapidJsonScopeBase<TEncoding>::NormalizeParentKey(Convert::ToStringView(key)));
 		}
 	}
 
@@ -489,7 +510,7 @@ public:
 			{
 				if (jsonValue->IsArray())
 				{
-					return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(jsonValue, mAllocator, this->GetContext(), this, Convert::ToStringView(key));
+					return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(jsonValue, mAllocator, this->GetContext(), this, RapidJsonScopeBase<TEncoding>::NormalizeParentKey(Convert::ToStringView(key)));
 				}
 				if (jsonValue->IsNull()) {
 					return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(ScopeUnopened<SerializationResult::Null>{}, mAllocator, this->GetContext());
@@ -507,7 +528,7 @@ public:
 			}
 			SaveJsonValue(Convert::ToStringView(key), std::move(rapidJsonArray));
 			auto& insertedMember = FindMember(key)->value;
-			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(&insertedMember, mAllocator, this->GetContext(), this, Convert::ToStringView(key));
+			return RapidJsonArrayScope<TMode, TEncoding, TAllocator>(&insertedMember, mAllocator, this->GetContext(), this, RapidJsonScopeBase<TEncoding>::NormalizeParentKey(Convert::ToStringView(key)));
 		}
 	}
 

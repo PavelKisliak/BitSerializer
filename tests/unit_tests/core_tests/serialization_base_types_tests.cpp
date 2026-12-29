@@ -565,6 +565,7 @@ TEST(BaseTypes, ShouldSerializeArrayViaGlobalSerializeArray) {
 //-----------------------------------------------------------------------------
 TEST(BaseTypes, ShouldReturnPathInObjectScopeWhenLoading) {
 	TestGetPathInJsonObjectScopeWhenLoading<ArchiveStub>();
+	TestGetPathEscapesKeysInObjectScope<ArchiveStub>();
 }
 
 TEST(BaseTypes, ShouldReturnPathInObjectScopeWhenSaving) {
@@ -706,4 +707,29 @@ TEST(BaseTypes, ShouldOmitEmptyNullableFields) {
 
 TEST(BaseTypes, ShouldNotOmitNullableArrayElements) {
 	TestOptionalArrayElementsAreNotNullOmitted<ArchiveStub>();
+}
+
+//-----------------------------------------------------------------------------
+// Tests of archive path building
+//-----------------------------------------------------------------------------
+TEST(BaseTypes, ShouldBuildArchivePath) {
+	ArchivePath path;
+	EXPECT_TRUE(path.IsEmpty());
+	EXPECT_EQ("", path.ToString());
+
+	path.AppendKey("plain");
+	path.AppendKey("a/b");
+	path.AppendKey("c~d");
+	path.AppendKey("a~1b");
+	path.AppendKey("/~");
+	path.AppendKey("");
+	path.AppendIndex(12);
+	EXPECT_EQ("/plain/a~1b/c~0d/a~01b/~1~0//12", path.ToString());
+	EXPECT_EQ(path.ToString(), path.View());
+
+	const auto rawPath = ArchivePath::FromRaw("/xml/node");
+	EXPECT_EQ("/xml/node", rawPath.ToString());
+	EXPECT_FALSE(rawPath.IsEmpty());
+
+	EXPECT_TRUE(ArchivePath::FromRaw("").IsEmpty());
 }

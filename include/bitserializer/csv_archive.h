@@ -140,9 +140,11 @@ public:
 	/**
 	 * @brief Gets the current path in CSV.
 	 */
-	[[nodiscard]] std::string GetPath() const
+	[[nodiscard]] ArchivePath GetPath() const
 	{
-		return path_separator + Convert::ToString(mCsvWriter->GetCurrentIndex());
+		ArchivePath path;
+		path.AppendIndex(mCsvWriter->GetCurrentIndex());
+		return path;
 	}
 
 	template <typename TKey, typename T, std::enable_if_t<std::is_arithmetic_v<T>, int> = 0>
@@ -185,9 +187,11 @@ public:
 	/**
 	 * @brief Gets the current path in CSV.
 	 */
-	[[nodiscard]] std::string GetPath() const
+	[[nodiscard]] ArchivePath GetPath() const
 	{
-		return path_separator + Convert::ToString(mCsvWriter->GetCurrentIndex());
+		ArchivePath path;
+		path.AppendIndex(mCsvWriter->GetCurrentIndex());
+		return path;
 	}
 
 	[[nodiscard]] CsvWriteObjectScope OpenObjectScope(size_t) const noexcept
@@ -218,7 +222,7 @@ public:
 	/**
 	 * @brief Gets the current path in CSV.
 	 */
-	[[nodiscard]] static constexpr std::string_view GetPath() noexcept
+	[[nodiscard]] static ArchivePath GetPath() noexcept
 	{
 		return {};
 	}
@@ -256,9 +260,11 @@ public:
 	/**
 	 * @brief Gets the current path in CSV.
 	 */
-	[[nodiscard]] std::string GetPath() const
+	[[nodiscard]] ArchivePath GetPath() const
 	{
-		return path_separator + Convert::ToString(mCsvReader->GetCurrentIndex());
+		ArchivePath path;
+		path.AppendIndex(mCsvReader->GetCurrentIndex());
+		return path;
 	}
 
 	/**
@@ -391,9 +397,11 @@ public:
 	/**
 	 * @brief Gets the current path in CSV.
 	 */
-	[[nodiscard]] std::string GetPath() const
+	[[nodiscard]] ArchivePath GetPath() const
 	{
-		return path_separator + Convert::ToString(mCsvReader->GetCurrentIndex());
+		ArchivePath path;
+		path.AppendIndex(mCsvReader->GetCurrentIndex());
+		return path;
 	}
 
 	/**
@@ -444,7 +452,7 @@ public:
 	/**
 	 * @brief Gets the current path in CSV.
 	 */
-	[[nodiscard]] static constexpr std::string_view GetPath() noexcept
+	[[nodiscard]] static ArchivePath GetPath() noexcept
 	{
 		return {};
 	}

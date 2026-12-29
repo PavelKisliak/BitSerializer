@@ -521,7 +521,7 @@ public:
 	/**
 	 * @brief Gets the current path in MsgPack.
 	 */
-	[[nodiscard]] static constexpr std::string_view GetPath() noexcept
+	[[nodiscard]] static ArchivePath GetPath() noexcept
 	{
 		return {};
 	}
@@ -582,10 +582,9 @@ public:
 	/**
 	 * @brief Gets the current path in MsgPack.
 	 */
-	[[nodiscard]] virtual std::string GetPath() const
+	[[nodiscard]] virtual ArchivePath GetPath() const
 	{
-		std::string path = mParentScope ? mParentScope->GetPath() : std::string();
-		return path;
+		return mParentScope ? mParentScope->GetPath() : ArchivePath{};
 	}
 
 	virtual void OnFinishChildScope() {}
@@ -627,11 +626,10 @@ public:
 	/**
 	 * @brief Gets the current path in MsgPack.
 	 */
-	[[nodiscard]] std::string GetPath() const override
+	[[nodiscard]] ArchivePath GetPath() const override
 	{
-		std::string path = MsgPackReadScopeBase::GetPath();
-		path.push_back(path_separator);
-		path += Convert::ToString(mIndex);
+		ArchivePath path = MsgPackReadScopeBase::GetPath();
+		path.AppendIndex(mIndex);
 		return path;
 	}
 
@@ -698,11 +696,10 @@ public:
 	/**
 	 * @brief Gets the current path in MsgPack.
 	 */
-	[[nodiscard]] std::string GetPath() const override
+	[[nodiscard]] ArchivePath GetPath() const override
 	{
-		std::string path = MsgPackReadScopeBase::GetPath();
-		path.push_back(path_separator);
-		path += Convert::ToString(mIndex);
+		ArchivePath path = MsgPackReadScopeBase::GetPath();
+		path.AppendIndex(mIndex);
 		return path;
 	}
 
@@ -841,13 +838,12 @@ public:
 	/**
 	 * @brief Gets the current path in MsgPack.
 	 */
-	[[nodiscard]] std::string GetPath() const override
+	[[nodiscard]] ArchivePath GetPath() const override
 	{
-		std::string path = MsgPackReadScopeBase::GetPath();
+		ArchivePath path = MsgPackReadScopeBase::GetPath();
 		if (mCurrentKey)
 		{
-			path.push_back(path_separator);
-			path += mCurrentKey.ToString();
+			path.AppendKey(mCurrentKey.ToString());
 		}
 		return path;
 	}
@@ -1084,7 +1080,7 @@ public:
 	/**
 	 * @brief Gets the current path in MsgPack.
 	 */
-	[[nodiscard]] static constexpr std::string_view GetPath() noexcept
+	[[nodiscard]] static ArchivePath GetPath() noexcept
 	{
 		return {};
 	}

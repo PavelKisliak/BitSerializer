@@ -633,6 +633,7 @@ TEST(JsonArchive, ShouldReturnRawPayloadStatuses)
 TEST(JsonArchive, ShouldReturnPathInObjectScopeWhenLoading)
 {
 	TestGetPathInJsonObjectScopeWhenLoading<JsonArchive>();
+	TestGetPathEscapesKeysInObjectScope<JsonArchive>();
 }
 
 TEST(JsonArchive, ShouldReturnPathInArrayScopeWhenLoading)

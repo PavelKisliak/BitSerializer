@@ -476,6 +476,7 @@ TEST(RapidJsonArchive, ShouldReturnRawPayloadStatuses)
 TEST(RapidJsonArchive, ShouldReturnPathInObjectScopeWhenLoading)
 {
 	TestGetPathInJsonObjectScopeWhenLoading<JsonArchive>();
+	TestGetPathEscapesKeysInObjectScope<JsonArchive>();
 }
 
 TEST(RapidJsonArchive, ShouldReturnPathInObjectScopeWhenSaving)

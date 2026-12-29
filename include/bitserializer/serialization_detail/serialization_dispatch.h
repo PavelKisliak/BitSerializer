@@ -68,8 +68,9 @@ namespace BitSerializer::Detail
 				{
 					if (auto validationError = handler(target, serializationResult))
 					{
-						auto path = archive.GetPath() + TArchive::path_separator + Convert::ToString(keyValue.GetKey());
-						archive.GetContext().AddValidationError(std::move(path), std::move(*validationError));
+						ArchivePath path = archive.GetPath();
+						path.AppendKey(Convert::ToString(keyValue.GetKey()));
+						archive.GetContext().AddValidationError(path.ToString(), std::move(*validationError));
 					}
 				}
 				else if constexpr (isRefiner)

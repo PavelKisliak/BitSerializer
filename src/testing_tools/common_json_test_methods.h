@@ -25,17 +25,55 @@ void TestGetPathInJsonObjectScopeWhenLoading()
 	BitSerializer::SerializationOptions options;
 	BitSerializer::SerializationContext context(options);
 	typename TArchive::input_archive_type inputArchive(static_cast<const OutputFormat&>(outputData), context);
-	ASSERT_EQ(inputArchive.GetPath(), "");
+	ASSERT_EQ(inputArchive.GetPath().ToString(), "");
 	size_t mapSize = 0;
 	auto objScope = inputArchive.OpenObjectScope(mapSize);
 	ASSERT_TRUE(objScope.IsOpened());
-	ASSERT_EQ(objScope.GetPath(), "");
+	ASSERT_EQ(objScope.GetPath().ToString(), "");
 
 	const auto objectKey = BitSerializer::Convert::To<typename TArchive::key_type>("TestValue");
 	const auto expectedObjectPath = TArchive::path_separator + std::string("TestValue");
 	auto subScope = objScope.OpenObjectScope(objectKey, 0);
 	ASSERT_TRUE(subScope.IsOpened());
-	ASSERT_EQ(subScope.GetPath(), expectedObjectPath);
+	ASSERT_EQ(subScope.GetPath().ToString(), expectedObjectPath);
+}
+
+/**
+ * @brief Tests that object keys are escaped in paths according to JSON Pointer (RFC 6901).
+ */
+template <typename TArchive>
+void TestGetPathEscapesKeysInObjectScope()
+{
+	const std::vector<std::pair<std::string, std::string>> testCases{
+		{ "a/b", "/a~1b" },
+		{ "/", "/~1" },
+		{ "a~b", "/a~0b" },
+		{ "~1", "/~01" },
+		{ "", "/" }
+	};
+
+	for (const auto& [key, expectedPath] : testCases)
+	{
+		SCOPED_TRACE(key);
+		// Arrange
+		TestClassWithDynamicKey<TestPointClass> testObj(key);
+		::BuildFixture(testObj.Value);
+		using OutputFormat = typename TArchive::preferred_output_type;
+		OutputFormat outputData;
+		BitSerializer::SaveObject<TArchive>(testObj, outputData);
+
+		// Act / Assert
+		BitSerializer::SerializationOptions options;
+		BitSerializer::SerializationContext context(options);
+		typename TArchive::input_archive_type inputArchive(static_cast<const OutputFormat&>(outputData), context);
+		auto objScope = inputArchive.OpenObjectScope(0);
+		ASSERT_TRUE(objScope.IsOpened());
+
+		const auto objectKey = BitSerializer::Convert::To<typename TArchive::key_type>(key);
+		auto subScope = objScope.OpenObjectScope(objectKey, 0);
+		ASSERT_TRUE(subScope.IsOpened());
+		ASSERT_EQ(subScope.GetPath().ToString(), expectedPath);
+	}
 }
 
 /**
@@ -52,16 +90,16 @@ void TestGetPathInJsonObjectScopeWhenSaving()
 	typename TArchive::output_archive_type outputArchive(outputData, context);
 
 	// Act / Assert
-	ASSERT_EQ(outputArchive.GetPath(), "");
+	ASSERT_EQ(outputArchive.GetPath().ToString(), "");
 	size_t mapSize = 0;
 	auto objScope = outputArchive.OpenObjectScope(mapSize);
 	ASSERT_TRUE(objScope.IsOpened());
-	ASSERT_EQ(objScope.GetPath(), "");
+	ASSERT_EQ(objScope.GetPath().ToString(), "");
 
 	const auto objectKey = BitSerializer::Convert::To<typename TArchive::key_type>("TestValue");
 	auto subScope = objScope.OpenObjectScope(objectKey, mapSize);
 	ASSERT_TRUE(subScope.IsOpened());
-	ASSERT_EQ(subScope.GetPath(), TArchive::path_separator + BitSerializer::Convert::ToString(objectKey));
+	ASSERT_EQ(subScope.GetPath().ToString(), TArchive::path_separator + BitSerializer::Convert::ToString(objectKey));
 }
 
 /**
@@ -83,17 +121,17 @@ void TestGetPathInJsonArrayScopeWhenLoading()
 	BitSerializer::SerializationOptions options;
 	BitSerializer::SerializationContext context(options);
 	typename TArchive::input_archive_type inputArchive(static_cast<const OutputFormat&>(outputData), context);
-	ASSERT_EQ(inputArchive.GetPath(), "");
+	ASSERT_EQ(inputArchive.GetPath().ToString(), "");
 	size_t mapSize = 0;
 	auto objScope = inputArchive.OpenObjectScope(mapSize);
 	ASSERT_TRUE(objScope.IsOpened());
-	ASSERT_EQ(objScope.GetPath(), "");
+	ASSERT_EQ(objScope.GetPath().ToString(), "");
 
 	const auto arrayKey = BitSerializer::Convert::To<typename TArchive::key_type>("TestTwoDimArray");
 	const auto expectedObjectPath = TArchive::path_separator + std::string("TestTwoDimArray");
 	auto arrayScope = objScope.OpenArrayScope(arrayKey, TestType::Array1stLevelSize);
 	ASSERT_TRUE(arrayScope.IsOpened());
-	ASSERT_EQ(arrayScope.GetPath(), expectedObjectPath + TArchive::path_separator + "0");
+	ASSERT_EQ(arrayScope.GetPath().ToString(), expectedObjectPath + TArchive::path_separator + "0");
 
 	int loadValue;
 	for (size_t k = 0; k < TestType::Array1stLevelSize; k++)
@@ -106,7 +144,7 @@ void TestGetPathInJsonArrayScopeWhenLoading()
 			auto expectedPath = expectedObjectPath
 				+ TArchive::path_separator + BitSerializer::Convert::ToString(k + 1)
 				+ TArchive::path_separator + BitSerializer::Convert::ToString(i);
-			ASSERT_EQ(subArrayScope.GetPath(), expectedPath);
+			ASSERT_EQ(subArrayScope.GetPath().ToString(), expectedPath);
 			ASSERT_EQ(BitSerializer::SerializationResult::Value, subArrayScope.SerializeValue(loadValue));
 		}
 	}
@@ -127,16 +165,16 @@ void TestGetPathInJsonArrayScopeWhenSaving()
 	typename TArchive::output_archive_type outputArchive(outputData, context);
 
 	// Act / Assert
-	ASSERT_EQ(outputArchive.GetPath(), "");
+	ASSERT_EQ(outputArchive.GetPath().ToString(), "");
 	auto objScope = outputArchive.OpenObjectScope(1);
 	ASSERT_TRUE(objScope.IsOpened());
-	ASSERT_EQ(objScope.GetPath(), "");
+	ASSERT_EQ(objScope.GetPath().ToString(), "");
 
 	const auto arrayKey = BitSerializer::Convert::To<typename TArchive::key_type>("TestTwoDimArray");
 	const auto expectedObjectPath = TArchive::path_separator + std::string("TestTwoDimArray");
 	auto arrayScope = objScope.OpenArrayScope(arrayKey, array1stLevelSize);
 	ASSERT_TRUE(arrayScope.IsOpened());
-	ASSERT_EQ(arrayScope.GetPath(), expectedObjectPath + TArchive::path_separator + "0");
+	ASSERT_EQ(arrayScope.GetPath().ToString(), expectedObjectPath + TArchive::path_separator + "0");
 
 	int saveValue = 0x10203040;
 	for (size_t k = 0; k < array1stLevelSize; k++)
@@ -150,7 +188,7 @@ void TestGetPathInJsonArrayScopeWhenSaving()
 			auto expectedPath = expectedObjectPath
 				+ TArchive::path_separator + BitSerializer::Convert::ToString(k + 1)
 				+ TArchive::path_separator + BitSerializer::Convert::ToString(i + 1);
-			ASSERT_EQ(subArrayScope.GetPath(), expectedPath);
+			ASSERT_EQ(subArrayScope.GetPath().ToString(), expectedPath);
 		}
 	}
 }

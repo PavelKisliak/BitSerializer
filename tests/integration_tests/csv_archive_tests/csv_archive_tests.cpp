@@ -75,7 +75,7 @@ TEST_F(CsvArchiveTests, ShouldReturnPathInArrayScopeWhenLoading)
 	SerializationOptions options;
 	SerializationContext context(options);
 	CsvArchive::input_archive_type inputArchive(outputData, context);
-	ASSERT_EQ(inputArchive.GetPath(), "");
+	ASSERT_EQ(inputArchive.GetPath().ToString(), "");
 
 	auto rootArrayScope = inputArchive.OpenArrayScope(3);
 	ASSERT_TRUE(rootArrayScope.IsOpened());
@@ -85,8 +85,8 @@ TEST_F(CsvArchiveTests, ShouldReturnPathInArrayScopeWhenLoading)
 		auto objectScope = rootArrayScope.OpenObjectScope(0);
 		ASSERT_TRUE(objectScope.IsOpened());
 
-		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), rootArrayScope.GetPath());
-		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), objectScope.GetPath());
+		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), rootArrayScope.GetPath().ToString());
+		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), objectScope.GetPath().ToString());
 	}
 }
 
@@ -109,8 +109,8 @@ TEST_F(CsvArchiveTests, ShouldReturnPathInArrayScopeWhenSaving)
 		auto objectScope = rootArrayScope.OpenObjectScope(0);
 		ASSERT_TRUE(objectScope.IsOpened());
 
-		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), rootArrayScope.GetPath());
-		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), objectScope.GetPath());
+		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), rootArrayScope.GetPath().ToString());
+		ASSERT_EQ(CsvArchive::path_separator + Convert::ToString(k), objectScope.GetPath().ToString());
 	}
 }
 
@@ -317,6 +317,31 @@ TEST_F(CsvArchiveTests, ThrowExceptionWhenUnexpectedNumberOfValues)
 //-----------------------------------------------------------------------------
 TEST_F(CsvArchiveTests, ThrowValidationExceptionWhenMissedRequiredValue) {
 	TestValidationForNamedValues<CsvArchive, TestClassForCheckValidation<int>>();
+}
+
+namespace
+{
+	struct CsvSpecialKeyModel
+	{
+		int Value = 0;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b~c", Value, BitSerializer::Validate::Required());
+		}
+	};
+}
+
+TEST_F(CsvArchiveTests, ShouldEscapeColumnKeyInValidationPath)
+{
+	CsvSpecialKeyModel actual[1];
+	const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<CsvArchive>(actual, "other\r\n1\r\n");
+	});
+	const auto& validationErrors = ex.GetValidationErrors();
+	ASSERT_EQ(1U, validationErrors.size());
+	EXPECT_NE(validationErrors.cend(), validationErrors.find("/0/a~1b~0c"));
 }
 
 TEST_F(CsvArchiveTests, ValidateMissingField)

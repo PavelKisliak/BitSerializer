@@ -37,6 +37,7 @@
 ### Bug fixes
 - Fixed nested JSON/JSONC read scopes reporting strict JSON archive traits instead of the actual archive type.
 - Fixed JSON Pointer escaping of keys containing `~` and `/` in JSON-like archive paths and validation error paths.
+- Fixed parsing of lowercase hex digits in JSON `\u` escapes.
 - Fixed nested array paths reporting 1-based indices instead of 0-based indices.
 - Fixed `std::atomic` loading: a missing, null, mismatched or overflowed value no longer overwrites the stored value.
 - Fixed loading an empty XML element into `std::nullptr_t`.

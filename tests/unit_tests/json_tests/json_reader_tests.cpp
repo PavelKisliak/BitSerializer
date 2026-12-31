@@ -841,6 +841,31 @@ TYPED_TEST(JsonReaderTest, ReadStringWithUnicodeEscape)
 	EXPECT_EQ(UTF8("αβγ"), actualStr);
 }
 
+TYPED_TEST(JsonReaderTest, ReadStringWithLowercaseHexDigitsInUnicodeEscape)
+{
+	for (const auto format : { BitSerializer::ArchiveType::Json, BitSerializer::ArchiveType::Jsonc })
+	{
+		SCOPED_TRACE(format == BitSerializer::ArchiveType::Json ? "Json" : "Jsonc");
+		std::string_view actualStr;
+
+		this->PrepareReaderWithFeatures(R"("\u007e")", format);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
+		EXPECT_EQ("~", actualStr);
+
+		this->PrepareReaderWithFeatures(R"("\u00ff")", format);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
+		EXPECT_EQ(UTF8("\u00FF"), actualStr);
+
+		this->PrepareReaderWithFeatures(R"("\u0abc")", format);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
+		EXPECT_EQ(UTF8("\u0ABC"), actualStr);
+
+		this->PrepareReaderWithFeatures(R"("\ud83d\ude00")", format);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(actualStr));
+		EXPECT_EQ(UTF8("\U0001F600"), actualStr);
+	}
+}
+
 TYPED_TEST(JsonReaderTest, ReadStringShouldThrowExceptionWhenUnescapedControlCharacter)
 {
 	for (int code = 0; code < 0x20; ++code)

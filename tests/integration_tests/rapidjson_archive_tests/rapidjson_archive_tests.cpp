@@ -499,6 +499,11 @@ TEST(RapidJsonArchive, ShouldReturnPathInArrayScopeWhenSaving)
 	TestGetPathInJsonArrayScopeWhenSaving<JsonArchive>();
 }
 
+TEST(RapidJsonArchive, ShouldReturnPathInRootArrayScopeWhenLoading)
+{
+	TestGetPathInRootArrayScopeWhenLoading<JsonArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Tests format output JSON
 //-----------------------------------------------------------------------------

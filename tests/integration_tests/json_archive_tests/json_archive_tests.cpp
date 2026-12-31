@@ -621,6 +621,11 @@ TEST(JsonArchive, ShouldReturnPathInArrayScopeWhenLoading)
 	TestGetPathInJsonArrayScopeWhenLoading<JsonArchive>();
 }
 
+TEST(JsonArchive, ShouldReturnPathInRootArrayScopeWhenLoading)
+{
+	TestGetPathInRootArrayScopeWhenLoading<JsonArchive>();
+}
+
 namespace
 {
 	struct SpecialKeyNestedModel

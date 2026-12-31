@@ -1673,7 +1673,7 @@ archive << PropertyValue("testFloat", testFloat, Required(), Validate::Range(-1.
 All validation errors encountered during deserialization are aggregated and thrown as a `ValidationException` upon completion, enabling comprehensive error reporting rather than failing on the first constraint violation.
 
 #### Error handling during validation
-By default, there is no limit on the number of validation errors collected. This behavior can be configured via the `maxValidationErrors` parameter in `SerializationOptions`. The validation error map contains JSON Pointer paths (RFC 6901) as keys, with each path mapping to a list of error messages for that field.
+By default, there is no limit on the number of validation errors collected. This behavior can be configured via the `maxValidationErrors` parameter in `SerializationOptions`.
 ```cpp
 try {
     BitSerializer::LoadObject<JsonArchive>(user, json);
@@ -1683,6 +1683,15 @@ catch (BitSerializer::ValidationException& ex) {
     // Process errors...
 }
 ```
+
+The validation error map contains paths as keys, mapping each path to a list of error messages for that field. The path format depends on the archive:
+
+| Archive | Path format | Example | Notes |
+|---|---|---|---|
+| JSON, JSONC, RapidJSON | JSON Pointer (RFC 6901) | `/a~1b/0/c~0d` | RapidJSON is deprecated |
+| MsgPack, YAML | JSON Pointer-style tokens, 0-based array indices | `/a~1b/0/c~0d` | MsgPack converts non-string map keys to text, so keys with the same textual form share a path |
+| CSV | `/<rowIndex>/<columnKey>` | `/0/a~1b~0c` | 0-based data rows; the header row is not counted when headers are enabled |
+| XML | Format-specific `pugixml` node path plus escaped leaf key | `/root/items/item/name` | Not a JSON Pointer; pugixml uses names only: attributes, elements and repeated same-name siblings are not distinguished |
 
 #### Custom error messages
 All validators support customizable error messages, which is particularly useful for localization scenarios:

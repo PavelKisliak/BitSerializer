@@ -447,6 +447,11 @@ TEST(MsgPackArchive, ShouldReturnPathInArrayScopeWhenLoading)
 	TestGetPathInJsonArrayScopeWhenLoading<MsgPackArchive>();
 }
 
+TEST(MsgPackArchive, ShouldReturnPathInRootArrayScopeWhenLoading)
+{
+	TestGetPathInRootArrayScopeWhenLoading<MsgPackArchive>();
+}
+
 namespace
 {
 	struct MsgPackNestedKeySource

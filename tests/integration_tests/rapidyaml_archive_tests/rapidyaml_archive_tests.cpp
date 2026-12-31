@@ -271,6 +271,11 @@ TEST(RapidYamlArchive, ShouldReturnPathInArrayScopeWhenSaving)
 	TestGetPathInJsonArrayScopeWhenSaving<YamlArchive>();
 }
 
+TEST(RapidYamlArchive, ShouldReturnPathInRootArrayScopeWhenLoading)
+{
+	TestGetPathInRootArrayScopeWhenLoading<YamlArchive>();
+}
+
 //-----------------------------------------------------------------------------
 // Native `std::string_view` keys (passed through without conversion to key_type)
 //-----------------------------------------------------------------------------

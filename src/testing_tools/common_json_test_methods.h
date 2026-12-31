@@ -5,6 +5,7 @@
 #pragma once
 #include <array>
 #include <sstream>
+#include <vector>
 #include "gtest/gtest.h"
 #include "common_test_entities.h"
 
@@ -273,6 +274,52 @@ void TestGetPathInJsonArrayScopeWhenLoading()
 			ASSERT_EQ(BitSerializer::SerializationResult::Value, subArrayScope.SerializeValue(loadValue));
 		}
 	}
+}
+
+/**
+ * @brief Tests that root array scopes return paths for an empty and a non-empty root array.
+ */
+template <typename TArchive>
+void TestGetPathInRootArrayScopeWhenLoading()
+{
+	using OutputFormat = typename TArchive::preferred_output_type;
+	using TestType = TestPointClass;
+
+	BitSerializer::SerializationOptions options;
+
+	std::vector<TestType> emptySource;
+	OutputFormat emptyData;
+	BitSerializer::SaveObject<TArchive>(emptySource, emptyData);
+	BitSerializer::SerializationContext emptyContext(options);
+	typename TArchive::input_archive_type emptyArchive(static_cast<const OutputFormat&>(emptyData), emptyContext);
+	ASSERT_EQ(emptyArchive.GetPath().ToString(), "");
+	auto emptyArrayScope = emptyArchive.OpenArrayScope(0);
+	ASSERT_TRUE(emptyArrayScope.IsOpened());
+	EXPECT_EQ(emptyArrayScope.GetPath().ToString(), TArchive::path_separator + std::string("0"));
+	EXPECT_TRUE(emptyArrayScope.IsEnd());
+
+	std::vector<TestType> sourceItems(1);
+	sourceItems[0] = TestType(1, 2);
+	OutputFormat data;
+	BitSerializer::SaveObject<TArchive>(sourceItems, data);
+	BitSerializer::SerializationContext context(options);
+	typename TArchive::input_archive_type inputArchive(static_cast<const OutputFormat&>(data), context);
+	ASSERT_EQ(inputArchive.GetPath().ToString(), "");
+	auto arrayScope = inputArchive.OpenArrayScope(1);
+	ASSERT_TRUE(arrayScope.IsOpened());
+	EXPECT_EQ(arrayScope.GetPath().ToString(), TArchive::path_separator + std::string("0"));
+
+	auto itemScope = arrayScope.OpenObjectScope(0);
+	ASSERT_TRUE(itemScope.IsOpened());
+	EXPECT_EQ(itemScope.GetPath().ToString(), TArchive::path_separator + std::string("0"));
+
+	const auto keyX = BitSerializer::Convert::To<typename TArchive::key_type>("x");
+	const auto keyY = BitSerializer::Convert::To<typename TArchive::key_type>("y");
+	TestType actual;
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, itemScope.SerializeValue(keyX, actual.x));
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, itemScope.SerializeValue(keyY, actual.y));
+	EXPECT_EQ(1, actual.x);
+	EXPECT_EQ(2, actual.y);
 }
 
 /**

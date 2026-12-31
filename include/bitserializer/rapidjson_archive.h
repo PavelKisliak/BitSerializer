@@ -81,7 +81,10 @@ public:
 	RapidJsonScopeBase& operator=(const RapidJsonScopeBase&) = delete;
 
 	/**
-	 * @brief Gets the current path in JSON (RFC 6901 - JSON Pointer).
+	 * @brief Gets the current path in JSON.
+	 *
+	 * Paths of object members and array elements addressed by active scopes use
+	 * RFC 6901 JSON Pointer tokens; a direct array scope call follows the slot cursor.
 	 */
 	[[nodiscard]] virtual ArchivePath GetPath() const
 	{
@@ -241,7 +244,10 @@ public:
 	}
 
 	/**
-	 * @brief Gets the current path in JSON (RFC 6901 - JSON Pointer).
+	 * @brief Gets the current path in JSON.
+	 *
+	 * Returns the slot cursor index; child scopes use `GetPathForChild()` to
+	 * address the active element as an RFC 6901 JSON Pointer token.
 	 */
 	[[nodiscard]] ArchivePath GetPath() const override
 	{

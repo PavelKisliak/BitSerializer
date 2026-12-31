@@ -576,6 +576,10 @@ TEST(BaseTypes, ShouldReturnPathInArrayScopeWhenLoading) {
 	TestGetPathInJsonArrayScopeWhenLoading<ArchiveStub>();
 }
 
+TEST(BaseTypes, ShouldReturnPathInRootArrayScopeWhenLoading) {
+	TestGetPathInRootArrayScopeWhenLoading<ArchiveStub>();
+}
+
 TEST(BaseTypes, ShouldReturnPathInArrayScopeWhenSaving) {
 	TestGetPathInJsonArrayScopeWhenSaving<ArchiveStub>();
 }

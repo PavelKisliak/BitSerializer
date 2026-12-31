@@ -92,7 +92,7 @@ A **scope** is a short-lived RAII object responsible for serializing the current
 |--------|------------|------|-------------|
 | `IsOpened()` / `operator bool` | All | Both | Whether the scope was successfully opened (`GetResult() == SerializationResult::Value`) |
 | `GetResult()` | All | Both | Serialization status: `Value` when opened; `Absent`, `Null`, `Mismatch` or `Overflow` otherwise |
-| `GetPath()` | All | Both | Current path in archive (for error messages) |
+| `GetPath()` | Path-aware scopes | Both (validation uses Load only) | Current path in archive for error messages; JSON/MsgPack nested write scopes do not expose it |
 | `SerializeValue(T& value)` | Root, Array, Binary | Both | Serialize next value; returns `SerializationResult` |
 | `SerializeValue(TKey&& key, T& value)` | Object | Both | Serialize value by key; returns `SerializationResult` |
 | `OpenArrayScope(...)` | Root, Array, Object | Both | Open nested array |
@@ -106,6 +106,24 @@ A **scope** is a short-lived RAII object responsible for serializing the current
 `SerializeValue()`/`Serialize()` return `SerializationResult`: `Value` when the value was loaded or saved, `Null` when a present value is `null`, `Absent` when the key/element/column/attribute is missing (or an `OmitIfNull` value was omitted on save), `Mismatch` when a present value cannot be loaded into the target type, and `Overflow` when a present number is out of range. The archive scopes apply `MismatchedTypesPolicy` and `OverflowNumberPolicy`: `ThrowError` throws and `Skip` consumes the value while returning the original `Mismatch`/`Overflow` status.
 
 All scopes, including root, implement the same contract — the combination of methods (`SerializeValue`, `OpenArrayScope`, `OpenObjectScope`) which enables **compile-time format validation**. For example, CSV root only has `OpenArrayScope()` (no `SerializeValue()`), so serializing a primitive at root level is a compile error. See `serialization_detail/serialization_dispatch.h` and the respective archive headers for details.
+
+### Archive path contract
+
+`GetPath()` returns an `ArchivePath` assembled lazily from the scope chain; validation uses it during loading to report error locations. The root path is empty. Key segments are escaped with RFC 6901 rules (`~` becomes `~0`, `/` becomes `~1`) and path text is UTF-8. For indexed scopes (JSON/JSONC, MsgPack, RapidJSON, RapidYaml, ArchiveStub), array/sequence/binary element segments are appended as 0-based decimal indices; CSV and XML use the format-specific mappings below.
+
+Path semantics on indexed scopes (JSON/JSONC, MsgPack, RapidJSON, RapidYaml, ArchiveStub):
+
+- A child scope uses the active element index (or active object key) of its parent: array read scopes and shared save/load array scopes resolve the parent path through `GetPathForChild()`.
+- A direct `GetPath()` call on an array scope follows slot-cursor semantics in both modes: it returns the current slot index before reading/writing the next element and the next slot index after consuming it. Shared save/load scopes apply the same cursor and active-element rules in both modes.
+- Validation runs only during loading; save paths are not used for validation errors. Nested write scopes of the built-in JSON and MsgPack archives do not expose `GetPath()`; shared indexed scopes (RapidJSON, RapidYaml, ArchiveStub), CSV scopes and XML scopes expose paths for parity with loading, using their own mappings below.
+
+Format mappings:
+
+- **JSON/JSONC**: paths are RFC 6901 JSON Pointers. RapidJSON (deprecated) follows the same mapping for the paths exposed by its scopes.
+- **MsgPack**: the map/array/binary data model uses the same JSON Pointer-style `/`-separated tokens and escaping with 0-based array and binary indices. Non-string map keys (integer, floating-point and timestamp keys are supported) are converted to text with `Convert::ToString`; a numeric key and a string key with the same textual form therefore produce the same path token.
+- **YAML**: the RapidYaml mapping/sequence data model uses the same JSON Pointer-style tokens and escaping with 0-based sequence indices; supported YAML keys are string-like.
+- **CSV**: the table is mapped as a JSON array of row objects, so paths have the form `/<rowIndex>/<columnKey>` with 0-based data-row indices (the header row is not counted when headers are enabled) and escaped column keys.
+- **XML**: paths use pugixml's `xml_node::path()` syntax for the element, followed by the escaped leaf key. XML is format-specific and does not claim RFC 6901 compliance; pugixml paths use element names only, so an attribute and a child element with the same name, as well as repeated same-name siblings, can produce the same path.
 
 ### Serialization result
 

@@ -256,6 +256,11 @@ TEST(RapidYamlArchive, ShouldReturnPathInObjectScopeWhenSaving)
 	TestGetPathInJsonObjectScopeWhenSaving<YamlArchive>();
 }
 
+TEST(RapidYamlArchive, ShouldUseZeroBasedIndicesInValidationPathInsideArray)
+{
+	TestValidationPathInNestedArray<YamlArchive>();
+}
+
 TEST(RapidYamlArchive, ShouldReturnPathInArrayScopeWhenLoading)
 {
 	TestGetPathInJsonArrayScopeWhenLoading<YamlArchive>();

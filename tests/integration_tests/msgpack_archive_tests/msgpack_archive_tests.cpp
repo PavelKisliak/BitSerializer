@@ -437,6 +437,11 @@ TEST(MsgPackArchive, ShouldReturnPathInObjectScopeWhenLoading)
 	TestGetPathEscapesKeysInObjectScope<MsgPackArchive>();
 }
 
+TEST(MsgPackArchive, ShouldUseZeroBasedIndicesInValidationPathInsideArray)
+{
+	TestValidationPathInNestedArray<MsgPackArchive>();
+}
+
 TEST(MsgPackArchive, ShouldReturnPathInArrayScopeWhenLoading)
 {
 	TestGetPathInJsonArrayScopeWhenLoading<MsgPackArchive>();

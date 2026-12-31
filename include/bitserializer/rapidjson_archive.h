@@ -85,7 +85,7 @@ public:
 	 */
 	[[nodiscard]] virtual ArchivePath GetPath() const
 	{
-		ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPath();
+		ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPathForChild();
 		// Null data marks a scope without a parent key (root or array-element scope).
 		if (mParentKey.data() != nullptr)
 		{
@@ -114,6 +114,17 @@ protected:
 	~RapidJsonScopeBase() = default;
 	RapidJsonScopeBase(RapidJsonScopeBase&&) noexcept = default;
 	RapidJsonScopeBase& operator=(RapidJsonScopeBase&&) noexcept = default;
+
+	/**
+	 * @brief Gets the path for a child scope.
+	 *
+	 * Array scopes adjust the last index to the active element without changing
+	 * the cursor returned by a direct `GetPath()` call.
+	 */
+	[[nodiscard]] virtual ArchivePath GetPathForChild() const
+	{
+		return GetPath();
+	}
 
 	template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
 	SerializationResult LoadValue(const RapidJsonNode& jsonValue, T& value, const SerializationOptions& serializationOptions)
@@ -234,16 +245,7 @@ public:
 	 */
 	[[nodiscard]] ArchivePath GetPath() const override
 	{
-		int64_t index;
-		if constexpr (TMode == SerializeMode::Load) {
-			index = std::distance(this->mNode->Begin(), mValueIt);
-		}
-		else {
-			index = this->mNode->GetArray().Size();
-		}
-		ArchivePath path = RapidJsonScopeBase<TEncoding>::GetPath();
-		path.AppendIndex(static_cast<size_t>(index));
-		return path;
+		return BuildPath(static_cast<size_t>(GetCursorIndex()));
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T>, int> = 0>
@@ -337,6 +339,25 @@ public:
 	}
 
 protected:
+	/**
+	 * @brief Gets the path for the child scope of the current array element.
+	 */
+	[[nodiscard]] ArchivePath GetPathForChild() const override
+	{
+		const int64_t cursorIndex = GetCursorIndex();
+		return BuildPath(static_cast<size_t>(cursorIndex > 0 ? cursorIndex - 1 : 0));
+	}
+
+	[[nodiscard]] int64_t GetCursorIndex() const
+	{
+		if constexpr (TMode == SerializeMode::Load) {
+			return std::distance(this->mNode->Begin(), mValueIt);
+		}
+		else {
+			return this->mNode->GetArray().Size();
+		}
+	}
+
 	RapidJsonNode& LoadNextItem()
 	{
 		static_assert(TMode == SerializeMode::Load);
@@ -372,6 +393,14 @@ protected:
 
 	TAllocator& mAllocator;
 	iterator mValueIt;
+
+private:
+	[[nodiscard]] ArchivePath BuildPath(size_t index) const
+	{
+		ArchivePath path = RapidJsonScopeBase<TEncoding>::GetPath();
+		path.AppendIndex(index);
+		return path;
+	}
 };
 
 

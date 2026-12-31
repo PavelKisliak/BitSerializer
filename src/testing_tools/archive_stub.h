@@ -147,7 +147,7 @@ namespace BitSerializer
 			 */
 			[[nodiscard]] virtual ArchivePath GetPath() const
 			{
-				ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPath();
+				ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPathForChild();
 				if (mParentKey.has_value())
 				{
 					path.AppendKey(Convert::ToString(*mParentKey));
@@ -156,6 +156,17 @@ namespace BitSerializer
 			}
 
 		protected:
+			/**
+			 * @brief Gets the path for a child scope.
+			 *
+			 * Array scopes adjust the last index to the active element without changing
+			 * the cursor returned by a direct `GetPath()` call.
+			 */
+			[[nodiscard]] virtual ArchivePath GetPathForChild() const
+			{
+				return GetPath();
+			}
+
 			~ArchiveStubScopeBase() = default;
 
 			/**
@@ -350,9 +361,7 @@ namespace BitSerializer
 			 */
 			[[nodiscard]] ArchivePath GetPath() const override
 			{
-				ArchivePath path = ArchiveStubScopeBase<TConfig>::GetPath();
-				path.AppendIndex(mIndex);
-				return path;
+				return BuildPath(mIndex);
 			}
 
 			/**
@@ -499,6 +508,14 @@ namespace BitSerializer
 
 		protected:
 			/**
+			 * @brief Gets the path for the child scope of the current array element.
+			 */
+			[[nodiscard]] ArchivePath GetPathForChild() const override
+			{
+				return BuildPath(mIndex > 0 ? mIndex - 1 : 0);
+			}
+
+			/**
 			 * @brief Loads or creates the next item in the array.
 			 */
 			TestIoDataPtr<TConfig> LoadNextItem()
@@ -519,6 +536,13 @@ namespace BitSerializer
 			}
 
 		private:
+			[[nodiscard]] ArchivePath BuildPath(size_t index) const
+			{
+				ArchivePath path = ArchiveStubScopeBase<TConfig>::GetPath();
+				path.AppendIndex(index);
+				return path;
+			}
+
 			std::size_t mIndex = 0;
 		};
 

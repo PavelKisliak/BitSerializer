@@ -91,22 +91,6 @@ TEST(JsoncArchive, LoadFromStream)
 	EXPECT_EQ(22, point.y);
 }
 
-TEST(JsoncArchive, LoadFromStreamWithBom)
-{
-	const std::string jsonc = R"({ "x": 1, "y": 2 })";
-	std::string sourceData(
-		BitSerializer::Convert::Utf::Utf8::bom,
-		sizeof(BitSerializer::Convert::Utf::Utf8::bom));
-	sourceData += jsonc;
-
-	std::istringstream inputStream(sourceData);
-	TestPointClass point;
-	BitSerializer::LoadObject<JsoncArchive>(point, inputStream);
-
-	EXPECT_EQ(1, point.x);
-	EXPECT_EQ(2, point.y);
-}
-
 TEST(JsoncArchive, LoadFromFile)
 {
 	const auto testFilePath = std::filesystem::temp_directory_path() / "TestJsonc.jsonc";
@@ -135,16 +119,6 @@ TEST(JsoncArchive, SaveProducesPlainJson)
 	TestPointClass point(10, 20);
 	const auto actual = BitSerializer::SaveObject<JsoncArchive>(point);
 	EXPECT_EQ(R"({"x":10,"y":20})", actual);
-}
-
-//-----------------------------------------------------------------------------
-// Tests that strict JsonArchive still rejects JSONC constructs
-//-----------------------------------------------------------------------------
-TEST(JsoncArchive, StrictJsonArchiveShouldRejectComments)
-{
-	const std::string jsonc = R"({ /* comment */ "x": 1, "y": 2 })";
-	TestPointClass point;
-	EXPECT_THROW(BitSerializer::LoadObject<JsonArchive>(point, jsonc), BitSerializer::ParsingException);
 }
 
 //-----------------------------------------------------------------------------

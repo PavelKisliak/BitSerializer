@@ -171,7 +171,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 			[[nodiscard]]
 			virtual ArchivePath GetPath() const
 			{
-				ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPath();
+				ArchivePath path = mParent == nullptr ? ArchivePath{} : mParent->GetPathForChild();
 				// Null data marks a scope without a parent key (root or array-element scope).
 				if (mParentKey.data() != nullptr)
 				{
@@ -198,6 +198,18 @@ namespace BitSerializer::Yaml::RapidYaml {
 
 		protected:
 			~RapidYamlScopeBase() = default;
+
+			/**
+			 * @brief Gets the path for a child scope.
+			 *
+			 * Array scopes adjust the last index to the active element without changing
+			 * the cursor returned by a direct `GetPath()` call.
+			 */
+			[[nodiscard]]
+			virtual ArchivePath GetPathForChild() const
+			{
+				return GetPath();
+			}
 
 			[[nodiscard]] static bool IsNodeValid(const RapidYamlNode& node) noexcept
 			{
@@ -331,9 +343,7 @@ namespace BitSerializer::Yaml::RapidYaml {
 			[[nodiscard]]
 			ArchivePath GetPath() const override
 			{
-				ArchivePath path = RapidYamlScopeBase::GetPath();
-				path.AppendIndex(mIndex);
-				return path;
+				return BuildPath(mIndex);
 			}
 
 			template <typename T, std::enable_if_t<std::is_fundamental_v<T>, int> = 0>
@@ -435,7 +445,25 @@ namespace BitSerializer::Yaml::RapidYaml {
 				}
 			}
 
+		protected:
+			/**
+			 * @brief Gets the path for the child scope of the current array element.
+			 */
+			[[nodiscard]]
+			ArchivePath GetPathForChild() const override
+			{
+				return BuildPath(mIndex > 0 ? mIndex - 1 : 0);
+			}
+
 		private:
+			[[nodiscard]]
+			ArchivePath BuildPath(size_t index) const
+			{
+				ArchivePath path = RapidYamlScopeBase::GetPath();
+				path.AppendIndex(index);
+				return path;
+			}
+
 			auto LoadNextItem()
 			{
 				static_assert(TMode == SerializeMode::Load);

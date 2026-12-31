@@ -484,6 +484,11 @@ TEST(RapidJsonArchive, ShouldReturnPathInObjectScopeWhenSaving)
 	TestGetPathInJsonObjectScopeWhenSaving<JsonArchive>();
 }
 
+TEST(RapidJsonArchive, ShouldUseZeroBasedIndicesInValidationPathInsideArray)
+{
+	TestValidationPathInNestedArray<JsonArchive>();
+}
+
 TEST(RapidJsonArchive, ShouldReturnPathInArrayScopeWhenLoading)
 {
 	TestGetPathInJsonArrayScopeWhenLoading<JsonArchive>();

@@ -607,12 +607,23 @@ public:
 	 */
 	[[nodiscard]] virtual ArchivePath GetPath() const
 	{
-		return mParentScope ? mParentScope->GetPath() : ArchivePath{};
+		return mParentScope ? mParentScope->GetPathForChild() : ArchivePath{};
 	}
 
 	virtual void OnFinishChildScope() {}
 
 protected:
+	/**
+	 * @brief Gets the path for a child scope.
+	 *
+	 * Array scopes adjust the last index to the active element without changing
+	 * the cursor returned by a direct `GetPath()` call.
+	 */
+	[[nodiscard]] virtual ArchivePath GetPathForChild() const
+	{
+		return GetPath();
+	}
+
 	~JsonReadScopeBase()
 	{
 		if (mParentScope) {
@@ -668,9 +679,7 @@ public:
 	 */
 	[[nodiscard]] ArchivePath GetPath() const override
 	{
-		ArchivePath path = JsonReadScopeBase<TFormat>::GetPath();
-		path.AppendIndex(mIndex);
-		return path;
+		return BuildPath(mIndex);
 	}
 
 	template <typename T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_null_pointer_v<T> || std::is_same_v<T, typename JsonReadScopeBase<TFormat>::string_view_type>, int> = 0>
@@ -770,7 +779,23 @@ public:
 		return {ScopeUnopened<SerializationResult::Mismatch>{}, GetContext()};
 	}
 
+protected:
+	/**
+	 * @brief Gets the path for the child scope of the current array element.
+	 */
+	[[nodiscard]] ArchivePath GetPathForChild() const override
+	{
+		return BuildPath(mIndex > 0 ? mIndex - 1 : 0);
+	}
+
 private:
+	[[nodiscard]] ArchivePath BuildPath(size_t index) const
+	{
+		ArchivePath path = JsonReadScopeBase<TFormat>::GetPath();
+		path.AppendIndex(index);
+		return path;
+	}
+
 	IJsonReader* mJsonReader;
 	size_t mIndex = 0;
 };

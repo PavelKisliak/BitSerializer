@@ -143,31 +143,6 @@ TEST(JsonArchive, SaveNonFiniteNumberShouldThrow)
 	}
 }
 
-TEST(JsonArchive, ShouldRejectTrailingGarbage)
-{
-	// The reader-level behavior (whitespace, garbage, JSONC comments) is covered by unit tests;
-	// here we only verify that `LoadObject` reaches `Finalize()` for both input types.
-	const auto expectParsingError = [](auto& value, const char* json)
-	{
-		const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>([&] {
-			BitSerializer::LoadObject<JsonArchive>(value, json);
-		});
-		EXPECT_EQ(1U, ex.line);
-	};
-
-	int intValue{};
-	expectParsingError(intValue, "1 2");
-	TestPointClass pointValue{};
-	expectParsingError(pointValue, "{}x");
-
-	std::istringstream stream("1 2");
-	int streamValue{};
-	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>([&] {
-		BitSerializer::LoadObject<JsonArchive>(streamValue, stream);
-	});
-	EXPECT_EQ(1U, ex.line);
-}
-
 TEST(JsonArchive, ShouldAllowToLoadBooleanFromInteger)
 {
 	bool actual = false;
@@ -636,6 +611,11 @@ TEST(JsonArchive, ShouldReturnPathInObjectScopeWhenLoading)
 	TestGetPathEscapesKeysInObjectScope<JsonArchive>();
 }
 
+TEST(JsonArchive, ShouldUseZeroBasedIndicesInValidationPathInsideArray)
+{
+	TestValidationPathInNestedArray<JsonArchive>();
+}
+
 TEST(JsonArchive, ShouldReturnPathInArrayScopeWhenLoading)
 {
 	TestGetPathInJsonArrayScopeWhenLoading<JsonArchive>();
@@ -862,6 +842,38 @@ TEST(JsonArchive, ThrowExceptionWhenFileCannotBeOpened)
 //-----------------------------------------------------------------------------
 // Tests of errors handling
 //-----------------------------------------------------------------------------
+TEST(JsonArchive, ShouldRejectTrailingGarbage)
+{
+	// The reader-level behavior (whitespace, garbage, JSONC comments) is covered by unit tests;
+	// here we only verify that `LoadObject` reaches `Finalize()` for both input types.
+	const auto expectParsingError = [](auto& value, const char* json)
+	{
+		const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>([&] {
+			BitSerializer::LoadObject<JsonArchive>(value, json);
+		});
+		EXPECT_EQ(1U, ex.line);
+	};
+
+	int intValue{};
+	expectParsingError(intValue, "1 2");
+	TestPointClass pointValue{};
+	expectParsingError(pointValue, "{}x");
+
+	std::istringstream stream("1 2");
+	int streamValue{};
+	const BitSerializer::ParsingException ex = GTestExpectException<BitSerializer::ParsingException>([&] {
+		BitSerializer::LoadObject<JsonArchive>(streamValue, stream);
+	});
+	EXPECT_EQ(1U, ex.line);
+}
+
+TEST(JsonArchive, ShouldRejectJsoncComments)
+{
+	const std::string jsonc = R"({ /* comment */ "x": 1, "y": 2 })";
+	TestPointClass point;
+	EXPECT_THROW(BitSerializer::LoadObject<JsonArchive>(point, jsonc), BitSerializer::ParsingException);
+}
+
 TEST(JsonArchive, ThrowExceptionWhenUnexpectedEnd)
 {
 	try

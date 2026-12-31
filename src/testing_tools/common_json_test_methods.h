@@ -3,6 +3,8 @@
 * This file is part of BitSerializer library, licensed under the MIT license.  *
 *******************************************************************************/
 #pragma once
+#include <array>
+#include <sstream>
 #include "gtest/gtest.h"
 #include "common_test_entities.h"
 
@@ -76,6 +78,129 @@ void TestGetPathEscapesKeysInObjectScope()
 	}
 }
 
+namespace common_json_path_test_detail
+{
+	struct NestedSource
+	{
+		int Value = 1;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("other", Value);
+		}
+	};
+
+	struct Source
+	{
+		std::array<NestedSource, 2> Items;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Items);
+		}
+	};
+
+	struct NestedTarget
+	{
+		int Value = 0;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("c~d", Value, BitSerializer::Validate::Required());
+		}
+	};
+
+	struct Target
+	{
+		std::array<NestedTarget, 2> Items;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Items);
+		}
+	};
+
+	struct MatrixSource
+	{
+		std::array<std::array<NestedSource, 1>, 2> Items;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Items);
+		}
+	};
+
+	struct MatrixTarget
+	{
+		std::array<std::array<NestedTarget, 1>, 2> Items;
+
+		template <typename TArchive>
+		void Serialize(TArchive& archive)
+		{
+			archive << BitSerializer::KeyValue("a/b", Items);
+		}
+	};
+}
+
+/**
+ * @brief Tests that validation paths inside nested arrays use 0-based index and escaped keys.
+ */
+template <typename TArchive>
+void TestValidationPathInNestedArray()
+{
+	using OutputFormat = typename TArchive::preferred_output_type;
+	OutputFormat outputData;
+	common_json_path_test_detail::Source source;
+	BitSerializer::SaveObject<TArchive>(source, outputData);
+
+	common_json_path_test_detail::Target actual;
+	const auto ex = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<TArchive>(actual, outputData);
+	});
+	const auto& validationErrors = ex.GetValidationErrors();
+	ASSERT_EQ(2U, validationErrors.size());
+	EXPECT_NE(validationErrors.cend(), validationErrors.find("/a~1b/0/c~0d"));
+	EXPECT_NE(validationErrors.cend(), validationErrors.find("/a~1b/1/c~0d"));
+
+	std::istringstream stream(static_cast<const std::string&>(outputData));
+	common_json_path_test_detail::Target streamActual;
+	const auto streamEx = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<TArchive>(streamActual, stream);
+	});
+	const auto& streamValidationErrors = streamEx.GetValidationErrors();
+	ASSERT_EQ(2U, streamValidationErrors.size());
+	EXPECT_NE(streamValidationErrors.cend(), streamValidationErrors.find("/a~1b/0/c~0d"));
+	EXPECT_NE(streamValidationErrors.cend(), streamValidationErrors.find("/a~1b/1/c~0d"));
+
+	OutputFormat matrixData;
+	common_json_path_test_detail::MatrixSource matrixSource;
+	BitSerializer::SaveObject<TArchive>(matrixSource, matrixData);
+
+	common_json_path_test_detail::MatrixTarget matrixActual;
+	const auto matrixEx = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<TArchive>(matrixActual, matrixData);
+	});
+	const auto& matrixValidationErrors = matrixEx.GetValidationErrors();
+	ASSERT_EQ(2U, matrixValidationErrors.size());
+	EXPECT_NE(matrixValidationErrors.cend(), matrixValidationErrors.find("/a~1b/0/0/c~0d"));
+	EXPECT_NE(matrixValidationErrors.cend(), matrixValidationErrors.find("/a~1b/1/0/c~0d"));
+
+	std::istringstream matrixStream(static_cast<const std::string&>(matrixData));
+	common_json_path_test_detail::MatrixTarget matrixStreamActual;
+	const auto matrixStreamEx = GTestExpectException<BitSerializer::ValidationException>([&] {
+		BitSerializer::LoadObject<TArchive>(matrixStreamActual, matrixStream);
+	});
+	const auto& matrixStreamValidationErrors = matrixStreamEx.GetValidationErrors();
+	ASSERT_EQ(2U, matrixStreamValidationErrors.size());
+	EXPECT_NE(matrixStreamValidationErrors.cend(), matrixStreamValidationErrors.find("/a~1b/0/0/c~0d"));
+	EXPECT_NE(matrixStreamValidationErrors.cend(), matrixStreamValidationErrors.find("/a~1b/1/0/c~0d"));
+}
+
 /**
  * @brief Tests that the archive correctly returns the current path within an object scope during saving.
  */
@@ -142,7 +267,7 @@ void TestGetPathInJsonArrayScopeWhenLoading()
 		for (size_t i = 0; i < TestType::Array2stLevelSize; i++)
 		{
 			auto expectedPath = expectedObjectPath
-				+ TArchive::path_separator + BitSerializer::Convert::ToString(k + 1)
+				+ TArchive::path_separator + BitSerializer::Convert::ToString(k)
 				+ TArchive::path_separator + BitSerializer::Convert::ToString(i);
 			ASSERT_EQ(subArrayScope.GetPath().ToString(), expectedPath);
 			ASSERT_EQ(BitSerializer::SerializationResult::Value, subArrayScope.SerializeValue(loadValue));
@@ -184,11 +309,15 @@ void TestGetPathInJsonArrayScopeWhenSaving()
 
 		for (size_t i = 0; i < array2stLevelSize; i++)
 		{
-			subArrayScope.SerializeValue(saveValue);
 			auto expectedPath = expectedObjectPath
-				+ TArchive::path_separator + BitSerializer::Convert::ToString(k + 1)
-				+ TArchive::path_separator + BitSerializer::Convert::ToString(i + 1);
+				+ TArchive::path_separator + BitSerializer::Convert::ToString(k)
+				+ TArchive::path_separator + BitSerializer::Convert::ToString(i);
 			ASSERT_EQ(subArrayScope.GetPath().ToString(), expectedPath);
+			subArrayScope.SerializeValue(saveValue);
+			const auto expectedPathAfterWrite = expectedObjectPath
+				+ TArchive::path_separator + BitSerializer::Convert::ToString(k)
+				+ TArchive::path_separator + BitSerializer::Convert::ToString(i + 1);
+			ASSERT_EQ(subArrayScope.GetPath().ToString(), expectedPathAfterWrite);
 		}
 	}
 }

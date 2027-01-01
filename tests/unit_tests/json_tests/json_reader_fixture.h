@@ -51,6 +51,13 @@ public:
 		}
 	}
 
+	template <BitSerializer::ArchiveType TFormat>
+	void PrepareStreamReaderWithFeaturesImpl(std::string sourceData)
+	{
+		mInputStream = std::make_optional<std::istringstream>(std::move(sourceData));
+		mJsonReader = std::make_shared<BitSerializer::Json::Detail::JsonStreamReader<TFormat>>(mInputStream.value());
+	}
+
 	void PrepareReaderWithFeatures(std::string testJson, BitSerializer::ArchiveType format)
 	{
 		switch (format)
@@ -60,6 +67,22 @@ public:
 			break;
 		case BitSerializer::ArchiveType::Jsonc:
 			PrepareReaderWithFeaturesImpl<BitSerializer::ArchiveType::Jsonc>(std::move(testJson));
+			break;
+		default:
+			GTEST_FAIL() << "Unexpected ArchiveType value";
+			break;
+		}
+	}
+
+	void PrepareStreamReaderWithFeatures(std::string sourceData, BitSerializer::ArchiveType format)
+	{
+		switch (format)
+		{
+		case BitSerializer::ArchiveType::Json:
+			PrepareStreamReaderWithFeaturesImpl<BitSerializer::ArchiveType::Json>(std::move(sourceData));
+			break;
+		case BitSerializer::ArchiveType::Jsonc:
+			PrepareStreamReaderWithFeaturesImpl<BitSerializer::ArchiveType::Jsonc>(std::move(sourceData));
 			break;
 		default:
 			GTEST_FAIL() << "Unexpected ArchiveType value";

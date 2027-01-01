@@ -567,6 +567,16 @@ TEST(JsonArchive, SerializeRawJsonPassthrough)
 	EXPECT_EQ(expectedData, outgoing);
 }
 
+TEST(JsonArchive, SerializeRawJsonFromEncodedStream)
+{
+	const std::string testJson = UTF8("{\"id\":\"msg-1\",\"payload\":[\"Привет😀\",1,2,3]}");
+	std::istringstream ss(EncodeUtf8ToEncodedStream<BitSerializer::Convert::Utf::Utf16Le>(testJson, true));
+	RawPayloadMessage actual;
+	BitSerializer::LoadObject<JsonArchive>(actual, ss);
+	EXPECT_EQ("msg-1", actual.Id);
+	EXPECT_EQ(UTF8("[\"Привет😀\",1,2,3]"), actual.Payload.Get());
+}
+
 TEST(JsonArchive, ShouldLoadObjectWithMissingRawPayloadKey)
 {
 	RawPayloadMessage actual;
@@ -953,6 +963,21 @@ TEST(JsonArchive, ThrowParsingExceptionWithCorrectPosition)
 	{
 		EXPECT_FALSE(true);
 	}
+}
+
+TEST(JsonArchive, ThrowParsingExceptionWithByteOffsetInEncodedStream)
+{
+	const std::string testJson = UTF8("{\"msg\":\"Привет😀\",\"TestValue\":12abc}");
+	const size_t utf8ErrorIndex = testJson.find("abc");
+	const std::string source = EncodeUtf8ToEncodedStream<BitSerializer::Convert::Utf::Utf16Le>(testJson, true);
+	const size_t expectedOffset = EncodeUtf8ToEncodedStream<BitSerializer::Convert::Utf::Utf16Le>(std::string_view(testJson).substr(0, utf8ErrorIndex), true).size();
+	std::istringstream ss(source);
+	TestClassWithSubType<int> value(0);
+	const auto ex = GTestExpectException<BitSerializer::ParsingException>([&] {
+		BitSerializer::LoadObject<JsonArchive>(value, ss);
+	});
+	EXPECT_EQ(1U, ex.line);
+	EXPECT_EQ(expectedOffset, ex.offset);
 }
 
 // The malformed content below is detected only when the object scope is closed

@@ -65,7 +65,9 @@ namespace BitSerializer::Json::Detail
 					// No '*' or new-line in the buffered window - read more data
 					const size_t oldSize = data.size();
 					data = encodedStreamReader.PeekChars(oldSize + 64);
-					if (data.size() == oldSize) {
+					if (data.size() == oldSize)
+					{
+						index = data.size();
 						break; // No more data available
 					}
 					index = oldSize;
@@ -91,7 +93,9 @@ namespace BitSerializer::Json::Detail
 				// The '*' is the last buffered character - need the next one
 				const size_t oldSize = data.size();
 				data = encodedStreamReader.PeekChars(oldSize + 64);
-				if (data.size() == oldSize) {
+				if (data.size() == oldSize)
+				{
+					index = data.size();
 					break; // No more data available
 				}
 				index = stop; // Re-check the same '*' with the new data
@@ -225,6 +229,8 @@ namespace BitSerializer::Json::Detail
 		SkipWhitespaceAndPeek<TFormat>(mEncodedStreamReader, mLineNumber);
 		if (!mEncodedStreamReader.IsEnd())
 		{
+			// With the Skip error policy, a truncated UTF sequence at the end of the stream
+			// is replaced by the error mark and reported as trailing content after the root value.
 			throw ParsingException("Unexpected trailing characters after the root value", mLineNumber, GetPosition());
 		}
 	}
@@ -299,6 +305,10 @@ namespace BitSerializer::Json::Detail
 		if (ch != '"') {
 			return false;
 		}
+		const auto toByteOffset = [this](size_t decodedOffset) noexcept
+		{
+			return mEncodedStreamReader.GetRawPositionForDecodedOffset(decodedOffset);
+		};
 
 		size_t pos = 1; // Skip opening quote
 		const size_t start = pos;
@@ -312,7 +322,7 @@ namespace BitSerializer::Json::Detail
 			if (firstEscape != std::string_view::npos)
 			{
 				if (inputData[firstEscape] != '"' && inputData[firstEscape] != '\\') {
-					throw ParsingException("Unescaped control character in string literal", mLineNumber, GetPosition() + firstEscape);
+					throw ParsingException("Unescaped control character in string literal", mLineNumber, toByteOffset(firstEscape));
 				}
 				// Fast path: string without escape sequences
 				if (inputData[firstEscape] == '"')
@@ -330,7 +340,7 @@ namespace BitSerializer::Json::Detail
 			if (data.size() == inputData.size())
 			{
 				// No more data
-				throw ParsingException("Unterminated string literal", mLineNumber, inputData.size());
+				throw ParsingException("Unterminated string literal", mLineNumber, toByteOffset(inputData.size()));
 			}
 			pos = inputData.size();
 			inputData = data;
@@ -392,7 +402,7 @@ namespace BitSerializer::Json::Detail
 			{
 				++pos;
 				if (!ensureAvailable(1)) {
-					throw ParsingException("Unexpected end of input in string escape sequence", mLineNumber, pos);
+					throw ParsingException("Unexpected end of input in string escape sequence", mLineNumber, toByteOffset(pos));
 				}
 
 				const char esc = inputData[pos];
@@ -410,22 +420,22 @@ namespace BitSerializer::Json::Detail
 				case 'u':
 				{
 					if (!ensureAvailable(4)) {
-						throw ParsingException("Unexpected end of input in string escape sequence", mLineNumber, pos - 1);
+						throw ParsingException("Unexpected end of input in string escape sequence", mLineNumber, toByteOffset(pos - 1));
 					}
 
-					const uint16_t codepoint = ParseHex4(inputData, pos, mLineNumber);
+					const uint16_t codepoint = ParseHex4(inputData, pos, mLineNumber, toByteOffset);
 					if (Convert::Utf::UnicodeTraits::IsHighSurrogate(codepoint))
 					{
 						// High surrogate: expect \uXXXX low surrogate immediately after
 						if (!ensureAvailable(10)) {
-							throw ParsingException("Incomplete surrogate pair", mLineNumber, pos);
+							throw ParsingException("Incomplete surrogate pair", mLineNumber, toByteOffset(pos));
 						}
 						if (inputData[pos + 4] != '\\' || inputData[pos + 5] != 'u') {
-							throw ParsingException("Incomplete surrogate pair", mLineNumber, pos);
+							throw ParsingException("Incomplete surrogate pair", mLineNumber, toByteOffset(pos));
 						}
-						const uint16_t lowSurrogate = ParseHex4(inputData, pos + 6, mLineNumber);
+						const uint16_t lowSurrogate = ParseHex4(inputData, pos + 6, mLineNumber, toByteOffset);
 						if (!Convert::Utf::UnicodeTraits::IsLowSurrogate(lowSurrogate)) {
-							throw ParsingException("Invalid low surrogate", mLineNumber, pos + 6);
+							throw ParsingException("Invalid low surrogate", mLineNumber, toByteOffset(pos + 6));
 						}
 						const uint32_t fullCp = 0x10000 + ((codepoint - Convert::Utf::UnicodeTraits::HighSurrogatesStart) << 10)
 							+ (lowSurrogate - Convert::Utf::UnicodeTraits::LowSurrogatesStart);
@@ -435,7 +445,7 @@ namespace BitSerializer::Json::Detail
 					else if (Convert::Utf::UnicodeTraits::IsLowSurrogate(codepoint))
 					{
 						// Lone low surrogate without preceding high surrogate
-						throw ParsingException("Invalid surrogate pair", mLineNumber, pos);
+						throw ParsingException("Invalid surrogate pair", mLineNumber, toByteOffset(pos));
 					}
 					else
 					{
@@ -446,12 +456,12 @@ namespace BitSerializer::Json::Detail
 					break;
 				}
 				default:
-					throw ParsingException("Invalid escape sequence", mLineNumber, pos - 1);
+					throw ParsingException("Invalid escape sequence", mLineNumber, toByteOffset(pos - 1));
 				}
 
 				segmentStart = pos;
 				if (!ensureAvailable(1)) {
-					throw ParsingException("Unterminated string literal", mLineNumber, pos);
+					throw ParsingException("Unterminated string literal", mLineNumber, toByteOffset(pos));
 				}
 			} while (inputData[pos] == '\\');
 
@@ -468,7 +478,7 @@ namespace BitSerializer::Json::Detail
 				if (next != std::string_view::npos)
 				{
 					if (inputData[next] != '"' && inputData[next] != '\\') {
-						throw ParsingException("Unescaped control character in string literal", mLineNumber, GetPosition() + next);
+						throw ParsingException("Unescaped control character in string literal", mLineNumber, toByteOffset(next));
 					}
 					pos = next;
 					break;
@@ -476,7 +486,7 @@ namespace BitSerializer::Json::Detail
 
 				const size_t oldSize = inputData.size();
 				if (!readMoreData()) {
-					throw ParsingException("Unterminated string literal", mLineNumber, oldSize);
+					throw ParsingException("Unterminated string literal", mLineNumber, toByteOffset(oldSize));
 				}
 				pos = oldSize;
 			}
@@ -530,7 +540,7 @@ namespace BitSerializer::Json::Detail
 			JsonNumberInfo numberInfo;
 			if (scanCurrentNumber(numberInfo) != JsonNumberScanResult::Valid)
 			{
-				throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + numberInfo.errorOffset);
+				throw ParsingException("Invalid JSON number", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(numberInfo.errorOffset));
 			}
 
 			if (numberInfo.length >= MaxNumberLength)
@@ -556,7 +566,7 @@ namespace BitSerializer::Json::Detail
 			}
 			if (endPos != normalized.data + normalized.size)
 			{
-				throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + static_cast<size_t>(endPos - normalized.data));
+				throw ParsingException("Invalid JSON number", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(static_cast<size_t>(endPos - normalized.data)));
 			}
 			mEncodedStreamReader.SkipChars(numberInfo.length);
 			outValue = result;
@@ -595,7 +605,7 @@ namespace BitSerializer::Json::Detail
 					const size_t digitStart = data[0] == '-' ? 1 : 0;
 					if (length > digitStart + 1 && data[digitStart] == '0')
 					{
-						throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + digitStart + 1);
+						throw ParsingException("Invalid JSON number", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(digitStart + 1));
 					}
 
 					// The char after the token must be a terminator; `.`/`e`/`E` mean a float token,
@@ -607,13 +617,13 @@ namespace BitSerializer::Json::Detail
 						{
 							if (!IsJsonFloatStart(next))
 							{
-								throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + length);
+								throw ParsingException("Invalid JSON number", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(length));
 							}
 
 							JsonNumberInfo numberInfo;
 							if (scanCurrentNumber(numberInfo) != JsonNumberScanResult::Valid)
 							{
-								throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + numberInfo.errorOffset);
+								throw ParsingException("Invalid JSON number", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(numberInfo.errorOffset));
 							}
 							return SerializationResult::Mismatch;
 						}
@@ -630,7 +640,7 @@ namespace BitSerializer::Json::Detail
 						{
 							errorOffset = numberInfo.errorOffset;
 						}
-						throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + errorOffset);
+						throw ParsingException("Invalid JSON number", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(errorOffset));
 					}
 				}
 
@@ -651,7 +661,7 @@ namespace BitSerializer::Json::Detail
 			JsonNumberInfo numberInfo;
 			if (scanCurrentNumber(numberInfo) != JsonNumberScanResult::Valid)
 			{
-				throw ParsingException("Invalid JSON number", mLineNumber, GetPosition() + numberInfo.errorOffset);
+				throw ParsingException("Invalid JSON number", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(numberInfo.errorOffset));
 			}
 
 			if (rc.ec == std::errc::result_out_of_range)
@@ -688,7 +698,7 @@ namespace BitSerializer::Json::Detail
 					// No quote or escape in the buffered window: read more data
 					std::string_view data = mEncodedStreamReader.PeekChars(inputData.size() + 1);
 					if (data.size() == inputData.size()) {
-						throw ParsingException("Unterminated string literal", mLineNumber, GetPosition() + data.size());
+						throw ParsingException("Unterminated string literal", mLineNumber, mEncodedStreamReader.GetRawPositionForDecodedOffset(data.size()));
 					}
 					// Keep `pos` if it already points past the old window (escaped character in the new data)
 					pos = (std::max)(pos, inputData.size());
@@ -1050,12 +1060,28 @@ namespace BitSerializer::Json::Detail
 
 		SkipValueImpl();
 		const size_t endPos = GetPosition();
-		const size_t len = endPos - startPos;
 
 		SetPosition(startPos);
-		const std::string_view view = mEncodedStreamReader.PeekChars(len);
-		value.assign(view.substr(0, len));
-		mEncodedStreamReader.SkipChars(len);
+		if (mEncodedStreamReader.GetSourceUtfType() == Convert::Utf::UtfType::Utf8)
+		{
+			const size_t len = endPos - startPos;
+			const std::string_view view = mEncodedStreamReader.PeekChars(len);
+			value.assign(view.substr(0, len));
+			mEncodedStreamReader.SkipChars(len);
+		}
+		else
+		{
+			value.clear();
+			while (GetPosition() < endPos)
+			{
+				const auto ch = mEncodedStreamReader.PeekChar();
+				if (!ch) {
+					break;
+				}
+				value.push_back(*ch);
+				mEncodedStreamReader.SkipChars(1);
+			}
+		}
 		return !value.empty() ? SerializationResult::Value : SerializationResult::Absent;
 	}
 

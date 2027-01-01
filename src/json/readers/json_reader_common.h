@@ -345,10 +345,11 @@ namespace BitSerializer::Json::Detail
 		0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF  // 240-255
 	};
 
-	[[nodiscard]] inline uint16_t ParseHex4(std::string_view input, size_t pos, size_t lineNumber)
+	template <typename TOffsetResolver>
+	[[nodiscard]] inline uint16_t ParseHex4(std::string_view input, size_t pos, size_t lineNumber, TOffsetResolver&& resolveOffset)
 	{
 		if (pos + 4 > input.size()) {
-			throw ParsingException("Unexpected end of input in string escape sequence", lineNumber, pos);
+			throw ParsingException("Unexpected end of input in string escape sequence", lineNumber, resolveOffset(pos));
 		}
 
 		uint16_t codepoint = 0;
@@ -356,11 +357,16 @@ namespace BitSerializer::Json::Detail
 		{
 			const uint8_t hexVal = HexLUT[static_cast<uint8_t>(input[pos + i])];
 			if (hexVal == 0xFF) {
-				throw ParsingException("Invalid hex digit in \\u escape", lineNumber, pos + i);
+				throw ParsingException("Invalid hex digit in \\u escape", lineNumber, resolveOffset(pos + static_cast<size_t>(i)));
 			}
 			codepoint = (codepoint << 4) | hexVal;
 		}
 		return codepoint;
+	}
+
+	[[nodiscard]] inline uint16_t ParseHex4(std::string_view input, size_t pos, size_t lineNumber)
+	{
+		return ParseHex4(input, pos, lineNumber, [](size_t offset) noexcept { return offset; });
 	}
 
 	inline void AppendUtf8Codepoint(std::string& buffer, uint32_t codepoint)

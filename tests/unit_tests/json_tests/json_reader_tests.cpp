@@ -14,6 +14,15 @@ using JsonReadersTypes = ::testing::Types<
 	, BitSerializer::Json::Detail::JsonStreamReader<BitSerializer::ArchiveType::Json>
 	>;
 
+namespace
+{
+	template <typename TSourceUtf>
+	struct UtfSourceTag
+	{
+		using type = TSourceUtf;
+	};
+}
+
 // Tests for all implementations of IJsonReader
 TYPED_TEST_SUITE(JsonReaderTest, JsonReadersTypes, );
 
@@ -1816,7 +1825,9 @@ TYPED_TEST(JsonReaderTest, SetPositionShouldThrowExceptionWhenInvalidPos)
 	const std::string testJson = "true";
 	this->PrepareReader(testJson);
 
-	const std::invalid_argument ex = GTestExpectException<std::invalid_argument>(&BitSerializer::Json::Detail::IJsonReader::SetPosition, this->mJsonReader, testJson.size() + 1);
+	const std::invalid_argument ex = GTestExpectException<std::invalid_argument>([this, &testJson] {
+		this->mJsonReader->SetPosition(testJson.size() + 1);
+	});
 	EXPECT_STREQ("Internal error: position is out of range of input data", ex.what());
 }
 
@@ -2380,6 +2391,281 @@ TYPED_TEST(JsonReaderTest, ReadFromUtf16BeStreamWithSurrogatePair)
 		std::string sourceStr(reinterpret_cast<const char*>(json.data()), json.size() * sizeof(char16_t));
 		this->PrepareStreamReader(std::move(sourceStr));
 		this->AssertReadKeyValue("msg", std::string("Hi\xF0\x9F\x98\x80", 6));
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Tests of raw values, error offsets and truncated UTF tails
+//-----------------------------------------------------------------------------
+TYPED_TEST(JsonReaderTest, ReadRawValue)
+{
+	this->PrepareReader(R"({"payload": [1, 2, 3]})");
+	std::string rawValue;
+	ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadRawValue(rawValue));
+	EXPECT_EQ(R"({"payload": [1, 2, 3]})", rawValue);
+	EXPECT_TRUE(this->mJsonReader->IsEnd());
+}
+
+TYPED_TEST(JsonReaderTest, ReadRawValueFromEncodedStreams)
+{
+	if constexpr (TypeParam::is_stream_based)
+	{
+		const auto verifyEncoded = [this](auto sourceTag, bool withBom)
+		{
+			using TSourceUtf = typename decltype(sourceTag)::type;
+			const auto prepare = [this, withBom](const std::string& json) {
+				this->PrepareStreamReader(EncodeUtf8ToEncodedStream<TSourceUtf>(json, withBom));
+			};
+
+			prepare(UTF8("{\"id\":\"msg-1\",\"payload\":[\"Привет😀\",1,2,3]}"));
+			std::string rawValue;
+			std::string_view key;
+			ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+			this->mJsonReader->ReadKey(key);
+			EXPECT_EQ("id", key);
+			ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadRawValue(rawValue));
+			EXPECT_EQ(R"("msg-1")", rawValue);
+			this->mJsonReader->ReadValueSeparator();
+			this->mJsonReader->ReadKey(key);
+			EXPECT_EQ("payload", key);
+			ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadRawValue(rawValue));
+			EXPECT_EQ(UTF8("[\"Привет😀\",1,2,3]"), rawValue);
+			EXPECT_TRUE(this->mJsonReader->IsObjectEnd());
+			this->mJsonReader->CloseObject(true);
+			EXPECT_TRUE(this->mJsonReader->IsEnd());
+
+			prepare(UTF8("[\"Привет😀\",{\"k\":[1,2,3]}]"));
+			ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenArray());
+			ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadRawValue(rawValue));
+			EXPECT_EQ(UTF8("\"Привет😀\""), rawValue);
+			this->mJsonReader->ReadValueSeparator();
+			ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadRawValue(rawValue));
+			EXPECT_EQ(R"({"k":[1,2,3]})", rawValue);
+			EXPECT_TRUE(this->mJsonReader->IsArrayEnd());
+			this->mJsonReader->CloseArray(true);
+			EXPECT_TRUE(this->mJsonReader->IsEnd());
+		};
+
+		for (const bool withBom : { false, true })
+		{
+			verifyEncoded(UtfSourceTag<BitSerializer::Convert::Utf::Utf16Le>{}, withBom);
+			verifyEncoded(UtfSourceTag<BitSerializer::Convert::Utf::Utf16Be>{}, withBom);
+			verifyEncoded(UtfSourceTag<BitSerializer::Convert::Utf::Utf32Le>{}, withBom);
+			verifyEncoded(UtfSourceTag<BitSerializer::Convert::Utf::Utf32Be>{}, withBom);
+		}
+	}
+}
+
+TYPED_TEST(JsonReaderTest, ParsingExceptionOffsetUsesByteOffset)
+{
+	const std::string missingCommaJson = UTF8("{\"msg\":\"Привет😀\", \"x\": true \"y\": 1}");
+	const std::string controlCharJson = UTF8("{\"msg\":\"Привет😀\x01\"}");
+	const std::string invalidNumberJson = UTF8("{\"msg\":\"Привет😀\",\"x\":12abc}");
+	const std::string nestedEscapeJson = UTF8("{\"msg\":\"Привет😀\",\"x\":\"bad\\w\"}");
+	const std::string nestedHexJson = UTF8("{\"msg\":\"Привет😀\",\"x\":\"\\u00EG\"}");
+	const std::string unterminatedStringJson = UTF8("{\"msg\":\"Привет😀\",\"x\":\"abc");
+#if BITSERIALIZER_HAS_FLOAT_FROM_CHARS == 0
+	const std::string fallbackNumberJson = UTF8("{\"msg\":\"Привет😀\",\"x\":1.5x}");
+#endif
+
+	const auto verifyAll = [&](auto&& prepare, auto&& prefixByteOffset)
+	{
+		const auto expectedOffset = [&](const std::string& json, size_t utf8ErrorIndex) {
+			return prefixByteOffset(std::string_view(json).substr(0, utf8ErrorIndex));
+		};
+
+		prepare(missingCommaJson);
+		const auto missingCommaEx = GTestExpectException<BitSerializer::ParsingException>([this] {
+			this->mJsonReader->SkipValue();
+		});
+		EXPECT_EQ(1U, missingCommaEx.line);
+		EXPECT_EQ(expectedOffset(missingCommaJson, missingCommaJson.find("\"y\"")), missingCommaEx.offset);
+		EXPECT_STREQ("Parsing error: Expected ',' or '}' in object", missingCommaEx.what());
+
+		prepare(controlCharJson);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		std::string_view key;
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("msg", key);
+		std::string value;
+		const auto controlCharEx = GTestExpectException<BitSerializer::ParsingException>([this, &value] {
+			this->mJsonReader->ReadValue(value);
+		});
+		EXPECT_EQ(1U, controlCharEx.line);
+		EXPECT_EQ(expectedOffset(controlCharJson, controlCharJson.find(static_cast<char>(0x01))), controlCharEx.offset);
+		EXPECT_STREQ("Parsing error: Unescaped control character in string literal", controlCharEx.what());
+
+		prepare(invalidNumberJson);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("msg", key);
+		this->mJsonReader->SkipValue();
+		this->mJsonReader->ReadValueSeparator();
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("x", key);
+		int32_t number = 0;
+		const auto numberEx = GTestExpectException<BitSerializer::ParsingException>([this, &number] {
+			this->mJsonReader->ReadValue(number);
+		});
+		EXPECT_EQ(1U, numberEx.line);
+		EXPECT_EQ(expectedOffset(invalidNumberJson, invalidNumberJson.find("abc")), numberEx.offset);
+		EXPECT_STREQ("Parsing error: Invalid JSON number", numberEx.what());
+
+		prepare(nestedEscapeJson);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("msg", key);
+		this->mJsonReader->SkipValue();
+		this->mJsonReader->ReadValueSeparator();
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("x", key);
+		const auto nestedEscapeEx = GTestExpectException<BitSerializer::ParsingException>([this, &value] {
+			this->mJsonReader->ReadValue(value);
+		});
+		EXPECT_EQ(1U, nestedEscapeEx.line);
+		EXPECT_EQ(expectedOffset(nestedEscapeJson, nestedEscapeJson.find("\\w") + 1), nestedEscapeEx.offset);
+		EXPECT_STREQ("Parsing error: Invalid escape sequence", nestedEscapeEx.what());
+
+		prepare(nestedHexJson);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("msg", key);
+		this->mJsonReader->SkipValue();
+		this->mJsonReader->ReadValueSeparator();
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("x", key);
+		const auto nestedHexEx = GTestExpectException<BitSerializer::ParsingException>([this, &value] {
+			this->mJsonReader->ReadValue(value);
+		});
+		EXPECT_EQ(1U, nestedHexEx.line);
+		EXPECT_EQ(expectedOffset(nestedHexJson, nestedHexJson.find('G')), nestedHexEx.offset);
+		EXPECT_STREQ("Parsing error: Invalid hex digit in \\u escape", nestedHexEx.what());
+
+		prepare(unterminatedStringJson);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("msg", key);
+		this->mJsonReader->SkipValue();
+		this->mJsonReader->ReadValueSeparator();
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("x", key);
+		const auto unterminatedEx = GTestExpectException<BitSerializer::ParsingException>([this, &value] {
+			this->mJsonReader->ReadValue(value);
+		});
+		EXPECT_EQ(1U, unterminatedEx.line);
+		EXPECT_EQ(expectedOffset(unterminatedStringJson, unterminatedStringJson.size()), unterminatedEx.offset);
+		EXPECT_STREQ("Parsing error: Unterminated string literal", unterminatedEx.what());
+
+#if BITSERIALIZER_HAS_FLOAT_FROM_CHARS == 0
+		prepare(fallbackNumberJson);
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("msg", key);
+		this->mJsonReader->SkipValue();
+		this->mJsonReader->ReadValueSeparator();
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("x", key);
+		long double longDoubleValue = 0;
+		const auto fallbackNumberEx = GTestExpectException<BitSerializer::ParsingException>([this, &longDoubleValue] {
+			this->mJsonReader->ReadValue(longDoubleValue);
+		});
+		EXPECT_EQ(1U, fallbackNumberEx.line);
+		EXPECT_EQ(expectedOffset(fallbackNumberJson, fallbackNumberJson.find("1.5x") + 3), fallbackNumberEx.offset);
+		EXPECT_STREQ("Parsing error: Invalid JSON number", fallbackNumberEx.what());
+#endif
+	};
+
+	if constexpr (TypeParam::is_stream_based)
+	{
+		const auto verifySource = [this, &verifyAll](auto sourceTag, bool withBom)
+		{
+			using TSourceUtf = typename decltype(sourceTag)::type;
+			verifyAll(
+				[this, withBom](const std::string& json) {
+					this->PrepareStreamReader(EncodeUtf8ToEncodedStream<TSourceUtf>(json, withBom));
+				},
+				[withBom](std::string_view prefix) {
+					return EncodeUtf8ToEncodedStream<TSourceUtf>(prefix, withBom).size();
+				});
+		};
+		for (const bool withBom : { false, true })
+		{
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf16Le>{}, withBom);
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf16Be>{}, withBom);
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf32Le>{}, withBom);
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf32Be>{}, withBom);
+		}
+		verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf8>{}, true);
+	}
+	else
+	{
+		verifyAll(
+			[this](const std::string& json) { this->PrepareReader(json); },
+			[](std::string_view prefix) { return prefix.size(); });
+	}
+}
+
+TYPED_TEST(JsonReaderTest, ParsingExceptionOffsetForUnterminatedBlockComment)
+{
+	const std::string json = UTF8("/* Привет😀\n second");
+	const auto expectError = [this](size_t expectedOffset)
+	{
+		const auto ex = GTestExpectException<BitSerializer::ParsingException>([this] {
+			this->mJsonReader->SkipValue();
+		});
+		EXPECT_EQ(2U, ex.line);
+		EXPECT_EQ(expectedOffset, ex.offset);
+		EXPECT_STREQ("Parsing error: Unterminated block comment", ex.what());
+	};
+	this->PrepareReaderWithFeatures(json, BitSerializer::ArchiveType::Jsonc);
+	expectError(json.size());
+
+	if constexpr (TypeParam::is_stream_based)
+	{
+		const auto verifySource = [this, &expectError, &json](auto sourceTag, bool withBom)
+		{
+			using TSourceUtf = typename decltype(sourceTag)::type;
+			const std::string source = EncodeUtf8ToEncodedStream<TSourceUtf>(json, withBom);
+			this->PrepareStreamReaderWithFeatures(source, BitSerializer::ArchiveType::Jsonc);
+			expectError(source.size());
+		};
+		for (const bool withBom : { false, true })
+		{
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf16Le>{}, withBom);
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf16Be>{}, withBom);
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf32Le>{}, withBom);
+			verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf32Be>{}, withBom);
+		}
+		verifySource(UtfSourceTag<BitSerializer::Convert::Utf::Utf8>{}, true);
+	}
+}
+
+TYPED_TEST(JsonReaderTest, ShouldNotHangOnTruncatedUtf16TailAfterRootValue)
+{
+	// Skip replaces the truncated tail with an error mark; VerifyEnd reports it as trailing content.
+	if constexpr (TypeParam::is_stream_based)
+	{
+		std::string source = EncodeUtf8ToEncodedStream<BitSerializer::Convert::Utf::Utf16Le>(R"({"a":1})", false);
+		source.push_back(static_cast<char>(0x3D));
+		source.push_back(static_cast<char>(0xD8));
+		this->PrepareStreamReader(std::move(source));
+
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->OpenObject());
+		std::string_view key;
+		this->mJsonReader->ReadKey(key);
+		EXPECT_EQ("a", key);
+		int32_t value = 0;
+		ASSERT_EQ(BitSerializer::SerializationResult::Value, this->mJsonReader->ReadValue(value));
+		EXPECT_EQ(1, value);
+		EXPECT_TRUE(this->mJsonReader->IsObjectEnd());
+		this->mJsonReader->CloseObject(true);
+
+		const auto ex = GTestExpectException<BitSerializer::ParsingException>([this] {
+			this->mJsonReader->VerifyEnd();
+		});
+		EXPECT_EQ(1U, ex.line);
+		EXPECT_EQ(14U, ex.offset);
+		EXPECT_STREQ("Parsing error: Unexpected trailing characters after the root value", ex.what());
 	}
 }
 

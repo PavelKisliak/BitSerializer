@@ -4,7 +4,10 @@
 *******************************************************************************/
 #pragma once
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include "bitserializer/common/memory.h"
+#include "bitserializer/conversion_detail/convert_utf.h"
 
 // Helper for handling UTF-8 strings across compilers with different support for char8_t
 #if defined(__cpp_lib_char8_t)
@@ -122,5 +125,29 @@ auto NativeStringToLittleEndian(const std::basic_string<TChar, std::char_traits<
 	std::basic_string<TChar, std::char_traits<TChar>, TAllocator> result;
 	std::transform(std::cbegin(str), std::cend(str),
 		std::back_inserter(result), &BitSerializer::Memory::NativeToLittleEndian<TChar>);
+	return result;
+}
+
+/**
+ * @brief Encodes a UTF-8 text into another UTF encoding, optionally with a BOM.
+ *
+ * @tparam TSourceUtf Source UTF encoding traits (e.g. `BitSerializer::Convert::Utf::Utf16Le`).
+ * @param utf8Text Input text encoded as UTF-8.
+ * @param withBom Whether to prepend the source encoding BOM.
+ * @return Bytes of the encoded text ready for a stream.
+ */
+template <typename TSourceUtf>
+std::string EncodeUtf8ToEncodedStream(std::string_view utf8Text, bool withBom)
+{
+	std::u32string utf32Text;
+	BitSerializer::Convert::Utf::Utf8::Decode(utf8Text.cbegin(), utf8Text.cend(), utf32Text);
+	using source_char_type = typename TSourceUtf::char_type;
+	std::basic_string<source_char_type> encodedText;
+	TSourceUtf::Encode(utf32Text.cbegin(), utf32Text.cend(), encodedText);
+	std::string result;
+	if (withBom) {
+		result.append(TSourceUtf::bom, sizeof TSourceUtf::bom);
+	}
+	result.append(reinterpret_cast<const char*>(encodedText.data()), encodedText.size() * sizeof(source_char_type));
 	return result;
 }

@@ -35,7 +35,10 @@
     - `MultipleOf(3u)` now accepts `-3` and `MultipleOf(3)` accepts `UINT_MAX` (in 0.91 both failed).
 
 ### Bug fixes
-- Fixed truncated UTF sequences at the end of JSON and CSV streams stalling the reader.
+- Fixed stream-input handling in JSON, CSV and MsgPack archives:
+    - JSON and CSV readers for UTF-16/UTF-32 input: raw JSON values, truncated UTF sequences and byte offsets.
+    - Valid UTF-16/UTF-32 streams: position tracking, seeking, skipping and trimming with non-ASCII or non-BMP text.
+    - Nested JSON/MsgPack path reporting on stream input, where a child object read overwrote the parent key.
 - Fixed nested JSON/JSONC read scopes reporting strict JSON archive traits instead of the actual archive type.
 - Fixed JSON Pointer escaping of keys containing `~` and `/` in JSON-like archive paths and validation error paths.
 - Fixed parsing of lowercase hex digits in JSON `\u` escapes.
@@ -43,8 +46,6 @@
 - Fixed `std::atomic` loading: a missing, null, mismatched or overflowed value no longer overwrites the stored value.
 - Fixed loading an empty XML element into `std::nullptr_t`.
 - Fixed an empty JSON object key triggering an assertion in Debug and desynchronizing `VisitKeys`/map loading in Release.
-- Fixed JSON and CSV position tracking, seeking, skipping and trimming when reading valid UTF-16/UTF-32 streams with non-ASCII or non-BMP text.
-- Fixed nested JSON/MsgPack path reporting on stream input, where a child object read overwrote the parent key.
 
 ## 0.91 (20 Nov 2026)
 

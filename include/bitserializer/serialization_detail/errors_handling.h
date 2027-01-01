@@ -131,7 +131,7 @@ namespace BitSerializer
 		 *
 		 * @param message  A description of the parsing error.
 		 * @param line     Line number where the error occurred (optional).
-		 * @param offset   Character offset where the error occurred (optional).
+		 * @param offset   Zero-based byte offset in the input where the error occurred (optional).
 		 */
 		explicit ParsingException(const std::string& message, size_t line = 0, size_t offset = 0)
 			: SerializationException(SerializationErrorCode::ParsingError, message)
@@ -152,10 +152,10 @@ namespace BitSerializer
 		}
 
 		[[deprecated("use 'line' instead")]] const size_t Line;   ///< Line number where parsing failed (0-based if used).
-		[[deprecated("use 'offset' instead")]] const size_t Offset; ///< Character offset where parsing failed (0-based).
+		[[deprecated("use 'offset' instead")]] const size_t Offset; ///< Byte offset where parsing failed (0-based).
 
 		const size_t line;   ///< Line number where parsing failed (0-based if used).
-		const size_t offset; ///< Character offset where parsing failed (0-based).
+		const size_t offset; ///< Byte offset in the input where parsing failed (0-based; the BOM is part of stream input).
 	};
 #if defined(__clang__)
 #	pragma clang diagnostic pop

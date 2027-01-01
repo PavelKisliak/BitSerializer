@@ -213,6 +213,41 @@ TEST(UtfTranscodeTest, TranscodeUtf32ToWStringWithInvalidCodePointAndThrowPolicy
 	EXPECT_EQ(Convert::Utf::UtfEncodingErrorCode::InvalidSequence, result.errorCode);
 }
 
+TEST(UtfTranscodeTest, TranscodeUtf32ToUtf8WithInvalidCodePointAndSkipPolicy)
+{
+	// Arrange
+	std::u32string wrongUtf32;
+	wrongUtf32.push_back(0xD800);		// Surrogate code point
+	wrongUtf32.push_back(0x110000);		// Out of Unicode range
+	const std::u32string source = wrongUtf32 + U"test_value";
+	const std::u32string_view sourceView = source;
+	std::string outString;
+
+	// Act
+	const auto result = Convert::Utf::Transcode(sourceView, outString, Convert::Utf::UtfEncodingErrorPolicy::Skip);
+
+	// Assert
+	EXPECT_TRUE(result);
+	EXPECT_EQ(std::string("\xEF\xBF\xBD\xEF\xBF\xBDtest_value"), outString);
+	EXPECT_EQ(sourceView.size(), static_cast<size_t>(std::distance(sourceView.begin(), result.iterator)));
+	EXPECT_EQ(2U, result.invalidSequencesCount);
+}
+
+TEST(UtfTranscodeTest, TranscodeUtf32ToUtf8WithInvalidCodePointAndThrowPolicy)
+{
+	// Arrange
+	const std::u32string source{ static_cast<char32_t>(0x110000) };
+	std::string outString;
+
+	// Act
+	const auto result = Convert::Utf::Transcode(std::u32string_view(source), outString, Convert::Utf::UtfEncodingErrorPolicy::ThrowError);
+
+	// Assert
+	EXPECT_FALSE(result);
+	EXPECT_EQ(Convert::Utf::UtfEncodingErrorCode::InvalidSequence, result.errorCode);
+	EXPECT_TRUE(outString.empty());
+}
+
 TEST(UtfTranscodeTest, TranscodeUtf16ToUtf8WithInvalidSurrogatePairAndThrowPolicy)
 {
 	// Arrange

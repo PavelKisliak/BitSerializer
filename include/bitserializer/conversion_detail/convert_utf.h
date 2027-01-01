@@ -307,6 +307,8 @@ namespace BitSerializer::Convert::Utf
 
 		/**
 		 * @brief Encodes UTF-16 or UTF-32 into UTF-8.
+		 * @details Invalid code points (surrogates and values above U+10FFFF) are handled
+		 *          according to the selected error policy; a trailing high surrogate returns UnexpectedEnd.
 		 */
 		template<typename TInIt, typename TOutChar, typename TAllocator>
 		static UtfEncodingResult<TInIt> Encode(TInIt in, const TInIt& end, std::basic_string<TOutChar, std::char_traits<TOutChar>, TAllocator>& outStr,
@@ -363,6 +365,17 @@ namespace BitSerializer::Convert::Utf
 							}
 							continue;
 						}
+					}
+				}
+				else if constexpr (sizeof(InCharType) == sizeof(char32_t))
+				{
+					if (sym > 0x10FFFF || UnicodeTraits::IsInSurrogatesRange(static_cast<char32_t>(sym)))
+					{
+						++invalidSequencesCount;
+						if (!Detail::HandleEncodingError(outStr, errorPolicy, errorMark)) {
+							return UtfEncodingResult(UtfEncodingErrorCode::InvalidSequence, startTailPos, invalidSequencesCount);
+						}
+						continue;
 					}
 				}
 
@@ -705,7 +718,9 @@ namespace BitSerializer::Convert::Utf
 		}
 
 		/**
-		 * @brief Decodes UTF-32 to UTF-32 (copies 'as is'), UTF-16 or UTF-8.
+		 * @brief Decodes UTF-32 to UTF-32 (copies valid code points 'as is'), UTF-16 or UTF-8.
+		 * @details Invalid code points (surrogates and values above U+10FFFF)
+		 *          are handled according to the selected error policy.
 		 */
 		template<typename TInIt, typename TOutChar, typename TAllocator>
 		static UtfEncodingResult<TInIt> Decode(TInIt in, const TInIt& end, std::basic_string<TOutChar, std::char_traits<TOutChar>, TAllocator>& outStr,
@@ -716,10 +731,25 @@ namespace BitSerializer::Convert::Utf
 
 			if constexpr (sizeof(TOutChar) == sizeof(char_type))
 			{
-				for (; in != end; ++in) {
-					outStr.push_back(static_cast<TOutChar>(*in));
+				size_t invalidSequencesCount = 0;
+				while (in != end)
+				{
+					const TInIt startTailPos = in;
+					const uint32_t sym = static_cast<uint32_t>(*in);
+					++in;
+
+					if (sym > 0x10FFFF || UnicodeTraits::IsInSurrogatesRange(static_cast<char32_t>(sym)))
+					{
+						++invalidSequencesCount;
+						if (!Detail::HandleEncodingError(outStr, errorPolicy, errorMark)) {
+							return UtfEncodingResult(UtfEncodingErrorCode::InvalidSequence, startTailPos, invalidSequencesCount);
+						}
+						continue;
+					}
+
+					outStr.push_back(static_cast<TOutChar>(sym));
 				}
-				return UtfEncodingResult(UtfEncodingErrorCode::Success, in, 0);
+				return UtfEncodingResult(UtfEncodingErrorCode::Success, in, invalidSequencesCount);
 			}
 			else if constexpr (sizeof(TOutChar) == sizeof(Utf16Le::char_type))
 			{

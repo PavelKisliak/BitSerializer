@@ -193,6 +193,96 @@ TEST(Utf8EncodeTest, ShouldAppendToExistingString)
 	EXPECT_EQ(0U, result.invalidSequencesCount);
 }
 
+TEST(Utf8EncodeTest, ShouldReplaceInvalidUtf32CodePointsWithErrorMark)
+{
+	// Arrange
+	std::string outString;
+	std::u32string source;
+	source.push_back(static_cast<char32_t>(0xD800));
+	source.push_back(static_cast<char32_t>(0xDFFF));
+	source.push_back(static_cast<char32_t>(0x110000));
+	source += U"test";
+	source.push_back(static_cast<char32_t>(0x10FFFF));
+
+	// Act
+	const auto result = Convert::Utf::Utf8::Encode(std::begin(source), std::end(source), outString, Convert::Utf::UtfEncodingErrorPolicy::Skip);
+
+	// Assert
+	EXPECT_TRUE(result);
+	EXPECT_EQ(std::string("\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBDtest\xF4\x8F\xBF\xBF"), outString);
+	EXPECT_EQ(static_cast<ptrdiff_t>(source.size()), std::distance(std::begin(source), result.iterator));
+	EXPECT_EQ(3U, result.invalidSequencesCount);
+}
+
+TEST(Utf8EncodeTest, ShouldWriteCustomErrorMarkForInvalidUtf32CodePoints)
+{
+	// Arrange
+	std::string outString;
+	const std::u32string source{ static_cast<char32_t>(0xDFFF), U'A' };
+
+	// Act
+	const auto result = Convert::Utf::Utf8::Encode(std::begin(source), std::end(source), outString, Convert::Utf::UtfEncodingErrorPolicy::Skip, "<ERR>");
+
+	// Assert
+	EXPECT_TRUE(result);
+	EXPECT_EQ("<ERR>A", outString);
+	EXPECT_EQ(static_cast<ptrdiff_t>(source.size()), std::distance(std::begin(source), result.iterator));
+	EXPECT_EQ(1U, result.invalidSequencesCount);
+}
+
+TEST(Utf8EncodeTest, ShouldSkipInvalidUtf32CodePointsWhenErrorMarkIsEmptyOrNull)
+{
+	// Arrange
+	const std::u32string source{ static_cast<char32_t>(0xD800), U'A' };
+
+	for (const char* errorMark : { "", static_cast<const char*>(nullptr) })
+	{
+		std::string outString;
+
+		// Act
+		const auto result = Convert::Utf::Utf8::Encode(std::begin(source), std::end(source), outString, Convert::Utf::UtfEncodingErrorPolicy::Skip, errorMark);
+
+		// Assert
+		EXPECT_TRUE(result);
+		EXPECT_EQ("A", outString);
+		EXPECT_EQ(static_cast<ptrdiff_t>(source.size()), std::distance(std::begin(source), result.iterator));
+		EXPECT_EQ(1U, result.invalidSequencesCount);
+	}
+}
+
+TEST(Utf8EncodeTest, ShouldHandlePolicyThrowErrorForInvalidUtf32CodePoints)
+{
+	// Arrange
+	std::string outString;
+	const std::u32string source{ U't', static_cast<char32_t>(0x110000), U't' };
+
+	// Act
+	const auto result = Convert::Utf::Utf8::Encode(std::begin(source), std::end(source), outString, Convert::Utf::UtfEncodingErrorPolicy::ThrowError);
+
+	// Assert
+	EXPECT_FALSE(result);
+	EXPECT_EQ(Convert::Utf::UtfEncodingErrorCode::InvalidSequence, result.errorCode);
+	EXPECT_EQ("t", outString);
+	EXPECT_EQ(1, std::distance(std::begin(source), result.iterator));
+	EXPECT_EQ(1U, result.invalidSequencesCount);
+}
+
+TEST(Utf8EncodeTest, ShouldEncodeMaxValidUtf32CodePoint)
+{
+	// Arrange
+	std::string outString;
+	const std::u32string source{ static_cast<char32_t>(0x10FFFF) };
+
+	// Act
+	const auto result = Convert::Utf::Utf8::Encode(std::begin(source), std::end(source), outString);
+
+	// Assert
+	EXPECT_TRUE(result);
+	EXPECT_EQ(std::string("\xF4\x8F\xBF\xBF"), outString);
+	EXPECT_EQ(static_cast<ptrdiff_t>(source.size()), std::distance(std::begin(source), result.iterator));
+	EXPECT_EQ(0U, result.invalidSequencesCount);
+}
+
 //-----------------------------------------------------------------------------
 // Tests for decoding string from UTF-8
 //-----------------------------------------------------------------------------

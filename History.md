@@ -39,6 +39,7 @@
     - JSON and CSV readers for UTF-16/UTF-32 input: raw JSON values, truncated UTF sequences and byte offsets.
     - Valid UTF-16/UTF-32 streams: position tracking, seeking, skipping and trimming with non-ASCII or non-BMP text.
     - Nested JSON/MsgPack path reporting on stream input, where a child object read overwrote the parent key.
+- Fixed invalid UTF-32 code points (surrogates and values above U+10FFFF) when decoding to UTF-8 or UTF-32.
 - Fixed nested JSON/JSONC read scopes reporting strict JSON archive traits instead of the actual archive type.
 - Fixed JSON Pointer escaping of keys containing `~` and `/` in JSON-like archive paths and validation error paths.
 - Fixed parsing of lowercase hex digits in JSON `\u` escapes.

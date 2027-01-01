@@ -76,6 +76,41 @@ namespace BitSerializer::Convert::Utf
 	}
 
 	template <typename TTargetCharType>
+	size_t EncodedStreamReader<TTargetCharType>::GetRawPositionForDecodedOffset(size_t decodedOffset) const noexcept
+	{
+		const size_t startPosition = GetPosition();
+		if (mRawMode) {
+			return startPosition + decodedOffset;
+		}
+		if (decodedOffset == 0 || mCurrentGroupRemainingChars > 0) {
+			return startPosition;
+		}
+		size_t rawOffset = startPosition - mStreamOffset;
+		size_t decodedIndex = mDecodedPos;
+		size_t remaining = decodedOffset;
+		size_t rawPosition = startPosition;
+		while (remaining > 0)
+		{
+			if (decodedIndex >= mDecodedBuf.size() || rawOffset >= mRawBytes.size()) {
+				return rawPosition;
+			}
+			const GroupWidth group = GetGroupWidth(rawOffset, decodedIndex);
+			if (group.rawBytes == 0) {
+				return rawPosition;
+			}
+			const size_t groupDecodedChars = group.decodedChars != 0 ? group.decodedChars : 1;
+			if (groupDecodedChars > remaining) {
+				return rawPosition;
+			}
+			rawPosition += group.rawBytes;
+			rawOffset += group.rawBytes;
+			decodedIndex += groupDecodedChars;
+			remaining -= groupDecodedChars;
+		}
+		return rawPosition;
+	}
+
+	template <typename TTargetCharType>
 	void EncodedStreamReader<TTargetCharType>::SetPosition(size_t pos)
 	{
 		if (mBomSize != 0 && pos < mBomSize) {
@@ -474,63 +509,165 @@ namespace BitSerializer::Convert::Utf
 	template <typename TTargetCharType>
 	void EncodedStreamReader<TTargetCharType>::DecodeNextBatch()
 	{
-		if (IsEnd()) {
-			return;
-		}
-		EnsureRawDataAvailable();
-		if (mRawBytesPos >= mRawBytes.size()) {
+		if (mRawMode) {
 			return;
 		}
 
-		const char* data = mRawBytes.data() + mRawBytesPos;
-		const size_t available = mRawBytes.size() - mRawBytesPos;
-
-		const auto handleDecodeResult = [&](auto result) -> void
+		const auto discardTruncatedTail = [&]()
 		{
-			mRawBytesPos += static_cast<size_t>(reinterpret_cast<const char*>(result.iterator) - data);
-			if (result.errorCode != UtfEncodingErrorCode::Success && mEncodingErrorPolicy == UtfEncodingErrorPolicy::ThrowError)
-			{
+			if (mEncodingErrorPolicy == UtfEncodingErrorPolicy::ThrowError) {
 				throw std::invalid_argument("Invalid UTF sequence detected");
+			}
+			mRawBytesPos = mRawBytes.size();
+			if (mErrorMark) {
+				mDecodedBuf.append(mErrorMark);
 			}
 		};
 
+		size_t sourceUnitSize = sizeof(char);
 		switch (mDetectedEncoding)
 		{
-		case UtfType::Utf8:
-			if constexpr (!std::is_same_v<TTargetCharType, char>)
-			{
-				const auto result = Utf8::Decode(data, data + available, mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
-				handleDecodeResult(result);
-			}
-			break;
 		case UtfType::Utf16le:
-		{
-			const auto* start = reinterpret_cast<const char16_t*>(data);
-			const auto result = Utf16Le::Decode(start, start + available / sizeof(char16_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
-			handleDecodeResult(result);
-			break;
-		}
 		case UtfType::Utf16be:
-		{
-			const auto* start = reinterpret_cast<const char16_t*>(data);
-			const auto result = Utf16Be::Decode(start, start + available / sizeof(char16_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
-			handleDecodeResult(result);
+			sourceUnitSize = sizeof(char16_t);
 			break;
-		}
 		case UtfType::Utf32le:
-		{
-			const auto* start = reinterpret_cast<const char32_t*>(data);
-			const auto result = Utf32Le::Decode(start, start + available / sizeof(char32_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
-			handleDecodeResult(result);
-			break;
-		}
 		case UtfType::Utf32be:
-		{
-			const auto* start = reinterpret_cast<const char32_t*>(data);
-			const auto result = Utf32Be::Decode(start, start + available / sizeof(char32_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
-			handleDecodeResult(result);
+			sourceUnitSize = sizeof(char32_t);
+			break;
+		default:
 			break;
 		}
+
+		size_t decodedBaseline = mDecodedBuf.size();
+		const auto compactConsumedRawData = [&]() -> bool
+		{
+			if (mDecodedPos < mDecodedBuf.size()) {
+				return false;
+			}
+			const size_t rawConsumed = mRawBytesPos;
+			mDecodedBuf.clear();
+			mDecodedPos = 0;
+			mDecodedRawPos = 0;
+			mCurrentGroupRawBytes = 0;
+			mCurrentGroupRemainingChars = 0;
+			if (rawConsumed > 0)
+			{
+				mRawBytes.erase(mRawBytes.begin(), mRawBytes.begin() + rawConsumed);
+				mStreamOffset += rawConsumed;
+				mRawBytesPos = 0;
+			}
+			mConsumedRawBytes = mStreamOffset;
+			decodedBaseline = 0;
+			return true;
+		};
+
+		while (true)
+		{
+			if (IsEnd()) {
+				return;
+			}
+			EnsureRawDataAvailable();
+			if (mRawBytesPos >= mRawBytes.size()) {
+				return;
+			}
+
+			const size_t available = mRawBytes.size() - mRawBytesPos;
+			if (sourceUnitSize > 1 && available < sourceUnitSize)
+			{
+				if (!mStreamEof)
+				{
+					(void)compactConsumedRawData();
+					EnsureRawDataAvailable(mRawBytes.size() + 1);
+					continue;
+				}
+				discardTruncatedTail();
+				return;
+			}
+
+			const char* data = mRawBytes.data() + mRawBytesPos;
+
+			// Returns true when decoding of the current batch is finished, false to read more raw data.
+			const auto handleDecodeResult = [&](auto result) -> bool
+			{
+				mRawBytesPos += static_cast<size_t>(reinterpret_cast<const char*>(result.iterator) - data);
+				if (result.errorCode == UtfEncodingErrorCode::UnexpectedEnd)
+				{
+					if (!mStreamEof)
+					{
+						if (mDecodedBuf.size() != decodedBaseline) {
+							return true;
+						}
+						(void)compactConsumedRawData();
+						EnsureRawDataAvailable(mRawBytes.size() + 1);
+						return false;
+					}
+					discardTruncatedTail();
+					return true;
+				}
+				if (result.errorCode != UtfEncodingErrorCode::Success && mEncodingErrorPolicy == UtfEncodingErrorPolicy::ThrowError) {
+					throw std::invalid_argument("Invalid UTF sequence detected");
+				}
+				return true;
+			};
+
+			bool decodeFinished = true;
+			switch (mDetectedEncoding)
+			{
+			case UtfType::Utf8:
+				if constexpr (!std::is_same_v<TTargetCharType, char>)
+				{
+					const auto result = Utf8::Decode(data, data + available, mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
+					decodeFinished = handleDecodeResult(result);
+				}
+				break;
+			case UtfType::Utf16le:
+			{
+				const auto* start = reinterpret_cast<const char16_t*>(data);
+				const auto result = Utf16Le::Decode(start, start + available / sizeof(char16_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
+				decodeFinished = handleDecodeResult(result);
+				break;
+			}
+			case UtfType::Utf16be:
+			{
+				const auto* start = reinterpret_cast<const char16_t*>(data);
+				const auto result = Utf16Be::Decode(start, start + available / sizeof(char16_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
+				decodeFinished = handleDecodeResult(result);
+				break;
+			}
+			case UtfType::Utf32le:
+			{
+				const auto* start = reinterpret_cast<const char32_t*>(data);
+				const auto result = Utf32Le::Decode(start, start + available / sizeof(char32_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
+				decodeFinished = handleDecodeResult(result);
+				break;
+			}
+			case UtfType::Utf32be:
+			{
+				const auto* start = reinterpret_cast<const char32_t*>(data);
+				const auto result = Utf32Be::Decode(start, start + available / sizeof(char32_t), mDecodedBuf, mEncodingErrorPolicy, mErrorMark);
+				decodeFinished = handleDecodeResult(result);
+				break;
+			}
+			}
+
+			if (!decodeFinished) {
+				continue;
+			}
+			if (mDecodedBuf.size() != decodedBaseline) {
+				return;
+			}
+			if (mRawBytesPos >= mRawBytes.size())
+			{
+				if (!mStreamEof)
+				{
+					(void)compactConsumedRawData();
+					EnsureRawDataAvailable(mRawBytes.size() + 1);
+					continue;
+				}
+				(void)compactConsumedRawData();
+				return;
+			}
 		}
 	}
 

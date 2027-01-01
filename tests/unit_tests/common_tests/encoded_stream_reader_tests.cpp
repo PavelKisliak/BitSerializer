@@ -999,3 +999,152 @@ TYPED_TEST(EncodedStreamReaderTest, ShouldHandleCustomErrorMarkWithTrim)
 		}
 	}
 }
+
+namespace
+{
+	template <typename TSourceUtf>
+	std::string BuildRawStreamWithTail(std::u32string_view prefix, const std::string& tailBytes, bool withBom)
+	{
+		using source_char_type = typename TSourceUtf::char_type;
+		std::basic_string<source_char_type> encodedPrefix;
+		TSourceUtf::Encode(prefix.cbegin(), prefix.cend(), encodedPrefix);
+		std::string raw;
+		if (withBom) {
+			raw.append(TSourceUtf::bom, sizeof TSourceUtf::bom);
+		}
+		raw.append(reinterpret_cast<const char*>(encodedPrefix.data()), encodedPrefix.size() * sizeof(source_char_type));
+		raw.append(tailBytes);
+		return raw;
+	}
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldHandleTruncatedUtf8SequenceAtEndOfStream)
+{
+	const std::string raw("\xF0\x9F", 2);
+	if constexpr (std::is_same_v<TypeParam, char>)
+	{
+		this->PrepareRawStream(raw);
+		EXPECT_EQ(raw, this->ReadAll());
+		EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+	}
+	else
+	{
+		const std::basic_string<TypeParam> expected(Convert::Utf::Detail::GetDefaultErrorMark<TypeParam>());
+		this->PrepareRawStream(raw);
+		EXPECT_EQ(expected, this->ReadAll());
+		EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+		this->PrepareRawStream(raw);
+		EXPECT_EQ(expected, this->ReadAllCharByChar());
+		EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+		this->PrepareRawStream(raw, Convert::Utf::UtfEncodingErrorPolicy::ThrowError);
+		EXPECT_THROW(this->ReadAll(), std::invalid_argument);
+
+		this->PrepareRawStream(raw, Convert::Utf::UtfEncodingErrorPolicy::Skip, this->DefaultChunkSize, nullptr);
+		EXPECT_TRUE(this->ReadAll().empty());
+		EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+	}
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldHandleTruncatedSourceUnitAtEndOfStream)
+{
+	const auto verify = [this](auto sourceTag, const std::string& tailBytes)
+	{
+		using TSourceUtf = typename decltype(sourceTag)::type;
+		const auto raw = BuildRawStreamWithTail<TSourceUtf>(U"A", tailBytes, true);
+		std::basic_string<TypeParam> expected = Convert::To<std::basic_string<TypeParam>>(std::u32string_view(U"A"));
+		expected.append(Convert::Utf::Detail::GetDefaultErrorMark<TypeParam>());
+
+		this->PrepareRawStream(raw);
+		EXPECT_EQ(expected, this->ReadAll());
+		EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+		this->PrepareRawStream(raw);
+		EXPECT_EQ(expected, this->ReadAllCharByChar());
+		EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+		this->PrepareRawStream(raw, Convert::Utf::UtfEncodingErrorPolicy::ThrowError);
+		EXPECT_THROW(this->ReadAll(), std::invalid_argument);
+	};
+
+	verify(UtfTypeTag<Convert::Utf::Utf16Le>{}, std::string("\x00\xD8", 2));
+	verify(UtfTypeTag<Convert::Utf::Utf16Be>{}, std::string("\xD8\x00", 2));
+	verify(UtfTypeTag<Convert::Utf::Utf16Le>{}, std::string("\x00", 1));
+	verify(UtfTypeTag<Convert::Utf::Utf16Be>{}, std::string("\x00", 1));
+	verify(UtfTypeTag<Convert::Utf::Utf32Le>{}, std::string("\x00\x00", 2));
+	verify(UtfTypeTag<Convert::Utf::Utf32Be>{}, std::string("\x00\x00", 2));
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldDiscardTruncatedTailWithNullErrorMark)
+{
+	const std::string raw = BuildRawStreamWithTail<Convert::Utf::Utf16Le>(U"", std::string("\x00\xD8", 2), true);
+	this->PrepareRawStream(raw, Convert::Utf::UtfEncodingErrorPolicy::Skip, this->DefaultChunkSize, nullptr);
+	EXPECT_TRUE(this->ReadAll().empty());
+	EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+	this->PrepareRawStream(raw, Convert::Utf::UtfEncodingErrorPolicy::Skip, this->DefaultChunkSize, nullptr);
+	EXPECT_FALSE(this->mEncodedStreamReader->ReadChar().has_value());
+	EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldLimitRawBufferForZeroOutputInvalidMultiChunkStream)
+{
+	constexpr size_t chunkSize = 32;
+	std::string raw;
+	if constexpr (std::is_same_v<TypeParam, char>)
+	{
+		raw.push_back(static_cast<char>(0xFF));
+		raw.push_back(static_cast<char>(0xFE));
+		for (size_t i = 0; i < chunkSize * 4; ++i)
+		{
+			raw.push_back('\0');
+			raw.push_back(static_cast<char>(0xDC));
+		}
+	}
+	else
+	{
+		raw.assign(chunkSize * 8, static_cast<char>(0x80));
+	}
+	this->PrepareRawStream(raw, Convert::Utf::UtfEncodingErrorPolicy::Skip, chunkSize, nullptr);
+	EXPECT_TRUE(this->mEncodedStreamReader->PeekChars(1).empty());
+	EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+	EXPECT_LE(ReaderAccess::GetRawBufferSize(*this->mEncodedStreamReader), chunkSize * 2);
+	EXPECT_LE(ReaderAccess::GetDecodedBufferSize(*this->mEncodedStreamReader), chunkSize * 2);
+}
+
+TYPED_TEST(EncodedStreamReaderTest, ShouldLimitBuffersWhenEveryChunkSplitsSequence)
+{
+	constexpr size_t chunkSize = 32;
+
+	std::u32string utf8Source(30, U'A');
+	utf8Source.append(64, static_cast<char32_t>(0x1F600));
+	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(utf8Source, chunkSize);
+	auto view = this->mEncodedStreamReader->PeekChars(1);
+	ASSERT_FALSE(view.empty());
+	EXPECT_LE(ReaderAccess::GetRawBufferSize(*this->mEncodedStreamReader), chunkSize * 2);
+	EXPECT_LE(ReaderAccess::GetDecodedBufferSize(*this->mEncodedStreamReader), chunkSize * 2);
+	EXPECT_EQ(this->mExpectedString, this->ReadAll());
+	EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+	std::u32string utf16Source(15, U'A');
+	utf16Source.append(64, static_cast<char32_t>(0x1F600));
+	this->template PrepareEncodedStreamReader<Convert::Utf::Utf16Le>(utf16Source, chunkSize);
+	view = this->mEncodedStreamReader->PeekChars(1);
+	ASSERT_FALSE(view.empty());
+	EXPECT_LE(ReaderAccess::GetRawBufferSize(*this->mEncodedStreamReader), chunkSize * 2);
+	EXPECT_LE(ReaderAccess::GetDecodedBufferSize(*this->mEncodedStreamReader), chunkSize * 2);
+	EXPECT_EQ(this->mExpectedString, this->ReadAll());
+	EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	EXPECT_TRUE(this->mEncodedStreamReader->IsEnd());
+
+	this->template PrepareEncodedStreamReader<Convert::Utf::Utf8>(utf8Source, chunkSize, false,
+		Convert::Utf::UtfEncodingErrorPolicy::ThrowError);
+	EXPECT_EQ(this->mExpectedString, this->ReadAll());
+	EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+	this->template PrepareEncodedStreamReader<Convert::Utf::Utf16Le>(utf16Source, chunkSize, false,
+		Convert::Utf::UtfEncodingErrorPolicy::ThrowError);
+	EXPECT_EQ(this->mExpectedString, this->ReadAll());
+	EXPECT_EQ(this->mInputString.size(), this->mEncodedStreamReader->GetPosition());
+}

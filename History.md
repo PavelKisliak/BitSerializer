@@ -35,6 +35,7 @@
     - `MultipleOf(3u)` now accepts `-3` and `MultipleOf(3)` accepts `UINT_MAX` (in 0.91 both failed).
 
 ### Bug fixes
+- Fixed truncated UTF sequences at the end of JSON and CSV streams stalling the reader.
 - Fixed nested JSON/JSONC read scopes reporting strict JSON archive traits instead of the actual archive type.
 - Fixed JSON Pointer escaping of keys containing `~` and `/` in JSON-like archive paths and validation error paths.
 - Fixed parsing of lowercase hex digits in JSON `\u` escapes.

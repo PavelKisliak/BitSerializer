@@ -778,3 +778,29 @@ TYPED_TEST(CsvReaderTest, ShouldThrowParsingExceptionOnInvalidUtfWhenPolicyThrow
 		EXPECT_TRUE(thrown);
 	}
 }
+
+TYPED_TEST(CsvReaderTest, ShouldReadTruncatedUtf16TailAsReplacementWhenPolicySkip)
+{
+	if constexpr (std::is_same_v<TypeParam, BitSerializer::Csv::Detail::CsvStreamReader>)
+	{
+		// UTF-16LE with a valid header row and a lone high surrogate at the end of the stream
+		const char utf16Data[] = {
+			'\xFF', '\xFE',
+			'A', '\x00', '\n', '\x00',
+			'\x00', '\xD8'
+		};
+		const std::string inputData(utf16Data, sizeof(utf16Data));
+		this->PrepareCsvReader(inputData, true, ',', BitSerializer::Convert::Utf::UtfEncodingErrorPolicy::Skip);
+
+		ASSERT_EQ(1U, this->mCsvReader->GetHeadersCount());
+		std::string_view header;
+		ASSERT_TRUE(this->mCsvReader->SeekToHeader(0, header));
+		EXPECT_EQ("A", header);
+
+		ASSERT_TRUE(this->mCsvReader->ParseNextRow());
+		std::string_view value;
+		this->mCsvReader->ReadValue(value);
+		EXPECT_EQ("\xEF\xBF\xBD", value);
+		EXPECT_FALSE(this->mCsvReader->ParseNextRow());
+	}
+}

@@ -14,6 +14,9 @@ namespace BitSerializer::Convert::Utf
 {
 	/**
 	 * @brief Reads UTF-encoded data from a stream with automatic encoding detection.
+	 * @details Invalid sequences are handled according to the selected error policy.
+	 *          In the Skip policy a truncated sequence at the end of the stream is consumed
+	 *          and replaced by the error mark; ThrowError throws std::invalid_argument.
 	 */
 	template <typename TTargetCharType>
 	class EncodedStreamReader
@@ -42,6 +45,15 @@ namespace BitSerializer::Convert::Utf
 		 *          For invalid UTF sequences and replacement marks, the position is not guaranteed.
 		 */
 		[[nodiscard]] size_t GetPosition() const noexcept;
+
+		/**
+		 * @brief Translates a decoded character offset from the current position to a raw byte offset.
+		 * @details The offset is measured in decoded target characters from the current position.
+		 *          In raw mode it equals the number of source bytes after the current position.
+		 *          Defined for valid UTF input at source group boundaries.
+		 *          An offset inside a multi-character group maps to the start of that group.
+		 */
+		[[nodiscard]] size_t GetRawPositionForDecodedOffset(size_t decodedOffset) const noexcept;
 
 		/**
 		 * @brief Sets the position to a raw byte offset in the source stream.
